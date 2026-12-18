@@ -611,7 +611,7 @@ function statLines(stats) {
 function itemTip(it, opts = {}) {
   if (!it) return '';
   if (!it.b) {
-    return `<div class="tn">${esc(it.name)}</div><div class="tt">${it.mat && it.mat !== 'food' ? 'Material' : 'Consumable'}</div><div>${esc(it.desc || '')}</div>${it.n > 1 ? `<div class="tt">Stack: ${it.n}</div>` : ''}<div class="tv">Sells for ${it.value} gold</div>`;
+    return `<div class="tn">${esc(it.name)}</div><div class="tt">${it.mat === 'trophy' ? 'Boss trophy' : it.mat && it.mat !== 'food' ? 'Material' : 'Consumable'}</div><div>${esc(it.desc || '')}</div>${it.n > 1 ? `<div class="tt">Stack: ${it.n}</div>` : ''}<div class="tv">Sells for ${it.value} gold</div>`;
   }
   const col = RARITY_COLOR[it.r] || '#fff';
   let h = `<div class="tn" style="color:${col}">${esc(it.name)}</div>`;

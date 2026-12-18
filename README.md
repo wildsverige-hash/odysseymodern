@@ -82,7 +82,9 @@ Pick one of six classes when you create a character. Each has its own spells, re
 
 - 20 bag slots and 5 equipment slots: weapon, off-hand, head, chest and ring. Equipped gear is drawn on your character.
 - Seven item tiers (required levels 1–35) and five rarities: common, uncommon, rare, epic and legendary. Higher rarities roll extra random stats, so no two drops are the same.
-- 12 legendary items with unique effects, dropped very rarely by bosses (and extremely rarely by elite monsters). Legendary drops are announced to the whole server.
+- 15 legendary items with unique effects, dropped rarely by bosses (and extremely rarely by elite monsters). Legendary drops are announced to the whole server.
+- **Boss loot is random every time**: 1–3 pieces in different slots, mostly uncommon and rare, with the odd epic and a 6% chance of a piece one tier higher. Each boss favours its own slots (King Gloop rings and off-hands, Morvath weapons and helmets, and so on) and can drop its own **boss trophy**, which sells for a lot.
+- **Legendary luck**: the chance starts at 2% and grows a little every time you kill that boss without getting one, then resets when you do. On average a legendary drops about every 14 kills, and you are more likely to get one you don't already own.
 - Epic and legendary drops shine with a pillar of light. Tooltips compare an item with what you wear.
 - Gear loses durability when you fight and die. Broken gear gives no stats. Repair at the smith or from the character sheet.
 

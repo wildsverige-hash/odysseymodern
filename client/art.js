@@ -1584,7 +1584,31 @@ function fishIcon(body, belly, cooked) {
     circle(ctx, '#fff', x + 24, yy + 15, 1.6); px(ctx, '#000', x + 24, yy + 15, 1, 1);
   };
 }
+function trophyIcon(shape, main, hi) {
+  return (ctx, x, y) => {
+    ellipse(ctx, 'rgba(0,0,0,0.25)', x + 16, y + 27, 10, 3);
+    if (shape === 'orb') { circle(ctx, shade(main, 0.6), x + 16, y + 16, 10); circle(ctx, main, x + 16, y + 15, 9); circle(ctx, hi, x + 12, y + 11, 3); px(ctx, '#fff', x + 11, y + 10, 2, 2); }
+    else if (shape === 'claw') {
+      ctx.fillStyle = shade(main, 0.6); ctx.beginPath(); ctx.moveTo(x + 6, y + 27); ctx.quadraticCurveTo(x + 4, y + 8, x + 22, y + 4); ctx.lineTo(x + 26, y + 9); ctx.quadraticCurveTo(x + 14, y + 12, x + 14, y + 27); ctx.fill();
+      ctx.fillStyle = main; ctx.beginPath(); ctx.moveTo(x + 8, y + 25); ctx.quadraticCurveTo(x + 7, y + 10, x + 22, y + 6); ctx.lineTo(x + 23, y + 9); ctx.quadraticCurveTo(x + 13, y + 12, x + 12, y + 25); ctx.fill();
+      px(ctx, hi, x + 10, y + 13, 2, 6);
+    } else if (shape === 'jaw') {
+      px(ctx, shade(main, 0.6), x + 5, y + 14, 22, 10); px(ctx, main, x + 6, y + 13, 20, 9); px(ctx, '#2a2420', x + 9, y + 13, 14, 4);
+      for (let i = 0; i < 6; i++) px(ctx, hi, x + 9 + i * 2.4, y + 12, 1.6, 3);
+    } else if (shape === 'jar') {
+      px(ctx, shade(main, 0.5), x + 12, y + 4, 8, 4); ellipse(ctx, shade(main, 0.7), x + 16, y + 18, 9, 10); ellipse(ctx, main, x + 16, y + 17, 8, 9);
+      ellipse(ctx, hi, x + 16, y + 18, 4, 5); px(ctx, '#1a1020', x + 18, y + 10, 1, 7); px(ctx, '#1a1020', x + 19, y + 16, 1, 5);
+    } else if (shape === 'fang') {
+      ctx.fillStyle = shade(main, 0.65); ctx.beginPath(); ctx.moveTo(x + 10, y + 5); ctx.lineTo(x + 22, y + 5); ctx.lineTo(x + 17, y + 28); ctx.fill();
+      ctx.fillStyle = main; ctx.beginPath(); ctx.moveTo(x + 11, y + 5); ctx.lineTo(x + 19, y + 5); ctx.lineTo(x + 16, y + 26); ctx.fill();
+      px(ctx, hi, x + 13, y + 7, 2, 10);
+    }
+  };
+}
 const GOOD_ART = {
+  gloopcore: trophyIcon('orb', '#5ad85a', '#d8ffc8'), drownedpearl: trophyIcon('orb', '#2a2838', '#9a90c0'),
+  pincertip: trophyIcon('claw', '#d84a2a', '#ffb090'), bonejaw: trophyIcon('jaw', '#e8dcc0', '#fffaf0'),
+  phylactery: trophyIcon('jar', '#6a4a9a', '#c8a0ff'), frostfangt: trophyIcon('fang', '#bfe8ff', '#ffffff'),
   log: logIcon('#7a5030', '#e0b878'), oldlog: logIcon('#5a4a3a', '#b8a080'), palmlog: logIcon('#9a7448', '#f0d8a0'),
   boglog: logIcon('#3a4228', '#a8a070'), frostlog: logIcon('#4a5a6a', '#d8ecff'),
   copper: oreIcon('#e07838'), iron: oreIcon('#c8b0a0'), silver: oreIcon('#e8eef8'), goldore: oreIcon('#ffd040'), mithril: oreIcon('#60e0ff'),

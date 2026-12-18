@@ -357,7 +357,7 @@ function persist(p) {
   acc.char = {
     look: p.look, cls: p.cls, map: p.map, x: p.x, y: p.y, dir: p.dir, level: p.level, xp: p.xp, gold: p.gold,
     hp: p.hp, mp: Math.floor(p.mp), en: Math.floor(p.en), inv: p.inv, eq: p.eq, talents: p.talents,
-    quests: p.quests, chests: p.chests, kills: p.kills, deaths: p.deaths, bossKills: p.bossKills, skills: p.skills, house: !!p.house, stash: p.stash, wv: WORLD_VERSION,
+    quests: p.quests, chests: p.chests, kills: p.kills, deaths: p.deaths, bossKills: p.bossKills, skills: p.skills, house: !!p.house, stash: p.stash, pity: p.pity || {}, wv: WORLD_VERSION,
   };
   accountsDirty = true;
 }
@@ -516,6 +516,38 @@ function killPlayer(p, killerName) {
   }, 3000);
 }
 
+// Boss loot is a real roll: 1-3 pieces in different slots, mostly uncommon/rare,
+// epics are a treat, a lucky piece can be one tier higher, and the boss favours
+// its own slots. Legendaries start at 2% and grow 0.6% for every kill without one
+// (per player and boss), so bad luck never lasts forever.
+const BOSS_RARITY = [14, 40, 32, 13, 0];
+function bossLoot(mon, def, killer, drop) {
+  const roll = Math.random();
+  const count = roll < 0.4 ? 1 : roll < 0.82 ? 2 : 3;
+  const slots = ['weapon', 'offhand', 'head', 'chest', 'ring'];
+  const used = new Set();
+  for (let i = 0; i < count; i++) {
+    let slot = def.favor && Math.random() < 0.55 ? def.favor[rand(0, def.favor.length - 1)] : slots[rand(0, slots.length - 1)];
+    if (used.has(slot)) slot = slots.find((s) => !used.has(s)) || slot;
+    used.add(slot);
+    drop(randomDrop(def.level, BOSS_RARITY, killer.cls, { slot, tierUp: Math.random() < 0.06 }));
+  }
+  if (def.trophy && Math.random() < 0.35) dropItem(mon.map, mon.x, mon.y, { k: def.trophy, n: 1 }, killer);
+  if (Math.random() < 0.25) dropItem(mon.map, mon.x, mon.y, { k: def.level >= 18 ? 'elixir' : 'bigpotion', n: rand(1, 3) }, killer);
+  killer.pity = killer.pity || {};
+  const misses = killer.pity[mon.kind] || 0;
+  if (def.legendaries && Math.random() < Math.min(0.2, 0.02 + misses * 0.006)) {
+    const owned = new Set([...killer.inv, ...Object.values(killer.eq), ...(killer.stash || [])].filter((it) => it?.lg).map((it) => it.lg));
+    const fresh = def.legendaries.filter((k) => !owned.has(k));
+    const pool = fresh.length && Math.random() < 0.75 ? fresh : def.legendaries;
+    const lg = makeLegendary(pool[rand(0, pool.length - 1)]);
+    drop(lg);
+    killer.pity[mon.kind] = 0;
+    broadcast({ t: 'chat', from: null, text: `★ ${killer.name} found the legendary ${LEGENDARIES[lg.lg].name}! ★`, color: RARITY_COLOR.legendary });
+  } else if (def.legendaries) killer.pity[mon.kind] = misses + 1;
+  broadcast({ t: 'chat', from: null, text: `${killer.name} has defeated ${def.name}!`, color: '#ff9cf0' });
+}
+
 function killMonster(mon, killer) {
   const def = MONSTERS[mon.kind];
   mon.dead = true;
@@ -537,13 +569,7 @@ function killMonster(mon, killer) {
     if (it.r === 'epic' || it.r === 'legendary') fx(mon.map, { kind: 'bigdrop', x: mon.x, y: mon.y, r: it.r });
   };
   if (def.boss) {
-    for (let i = 0; i < 3; i++) drop(randomDrop(def.level, [0, 10, 55, 33, 0], killer.cls));
-    if (def.legendaries && Math.random() < 0.04) {
-      const lg = makeLegendary(def.legendaries[rand(0, def.legendaries.length - 1)]);
-      drop(lg);
-      broadcast({ t: 'chat', from: null, text: `★ ${killer.name} found the legendary ${LEGENDARIES[lg.lg].name}! ★`, color: RARITY_COLOR.legendary });
-    }
-    broadcast({ t: 'chat', from: null, text: `${killer.name} has defeated ${def.name}!`, color: '#ff9cf0' });
+    bossLoot(mon, def, killer, drop);
   } else if (Math.random() < (def.loot || 0)) {
     drop(randomDrop(def.level, def.elite ? [40, 35, 18, 7, 0] : [62, 27, 9, 2, 0], killer.cls));
   } else if (def.elite && Math.random() < 0.0015) {

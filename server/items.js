@@ -74,6 +74,13 @@ export const GOODS = {
   ceel:      { name: 'Cooked Eel', heal: 230, price: 52, desc: 'Restores 230 health.', mat: 'food' },
   cicefish:  { name: 'Cooked Icefish', heal: 360, price: 84, desc: 'Restores 360 health.', mat: 'food' },
   burnt:     { name: 'Burnt Fish', price: 2, desc: 'Charcoal with fins.', mat: 'food' },
+  // Boss trophies (rare, sell for a lot)
+  gloopcore: { name: 'Royal Gloop Core', price: 90, desc: 'Still wobbles. A trophy from King Gloop.', mat: 'trophy' },
+  pincertip: { name: "Old Pincer's Claw Tip", price: 160, desc: 'Hard as iron. A trophy from Old Pincer.', mat: 'trophy' },
+  bonejaw:   { name: "Bone King's Jaw", price: 180, desc: 'It still clacks at night. A trophy from the Bone King.', mat: 'trophy' },
+  phylactery:{ name: 'Cracked Phylactery', price: 240, desc: "A shard of Morvath's soul jar. It hums faintly.", mat: 'trophy' },
+  drownedpearl: { name: 'Black Pearl', price: 360, desc: 'Cold and heavy. A trophy from the Drowned Lord.', mat: 'trophy' },
+  frostfangt: { name: 'Frostjaw Fang', price: 520, desc: 'Never melts. A trophy from Frostjaw.', mat: 'trophy' },
 };
 
 // ---------- base stats ----------
@@ -236,12 +243,13 @@ export function rollRarity(weights) {
 }
 
 // A random piece of equipment for an item level. Half of all drops fit the killer's class.
-export function randomDrop(ilvl, weights, cls) {
+export function randomDrop(ilvl, weights, cls, opts = {}) {
   let tier = 0;
   for (let t = 0; t < TIER_LEVEL.length; t++) if (TIER_LEVEL[t] <= ilvl + 1) tier = t;
   if (tier > 0 && Math.random() < 0.3) tier--;
-  const slot = pick(['weapon', 'weapon', 'offhand', 'head', 'chest', 'chest', 'ring']);
-  const type = cls && Math.random() < 0.5 ? typeFor(cls, slot) : pick(ALL_TYPES);
+  if (opts.tierUp && tier < TIER_LEVEL.length - 1) tier++;
+  const slot = opts.slot || pick(['weapon', 'weapon', 'offhand', 'head', 'chest', 'chest', 'ring']);
+  const type = cls && Math.random() < 0.5 ? typeFor(cls, slot) : pick(ALL_TYPES.filter((t) => TYPES[t].slot === slot));
   return makeItem(type, tier, rollRarity(weights), ilvl);
 }
 

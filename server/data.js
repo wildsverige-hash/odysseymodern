@@ -5,7 +5,7 @@ export const MONSTERS = {
   // Meadows
   slime:      { name: 'Green Slime',    level: 1,  hp: 16,   atk: 4,  def: 0,  xp: 5,    gold: [1, 4],     moveEvery: 8, aggro: 3, respawn: 15, loot: 0.05 },
   boar:       { name: 'Wild Boar',      level: 3,  hp: 28,   atk: 6,  def: 2,  xp: 9,    gold: [2, 6],     moveEvery: 5, aggro: 3, respawn: 18, loot: 0.05 },
-  slimeking:  { name: 'King Gloop',     level: 8,  hp: 750,  atk: 14, def: 4,  xp: 260,  gold: [80, 160],  moveEvery: 6, aggro: 7, respawn: 150, boss: true, legendaries: ['gloopheart', 'bonecrown'] },
+  slimeking:  { name: 'King Gloop',     level: 8,  hp: 750,  atk: 14, def: 4,  xp: 260,  gold: [80, 160],  moveEvery: 6, aggro: 7, respawn: 150, boss: true, legendaries: ['gloopheart', 'bonecrown'], favor: ['ring', 'offhand'], trophy: 'gloopcore' },
   // Whispering Woods
   spider:     { name: 'Thicket Spider', level: 6,  hp: 48,   atk: 9,  def: 3,  xp: 17,   gold: [3, 10],    moveEvery: 3, aggro: 6, respawn: 20, loot: 0.06 },
   wolf:       { name: 'Grey Wolf',      level: 4,  hp: 34,   atk: 7,  def: 2,  xp: 12,   gold: [2, 8],     moveEvery: 4, aggro: 6, respawn: 20, loot: 0.06 },
@@ -13,22 +13,22 @@ export const MONSTERS = {
   // Old ruins and Bone Hollow
   skeleton:   { name: 'Skeleton',       level: 10, hp: 85,   atk: 13, def: 6,  xp: 32,   gold: [8, 20],    moveEvery: 5, aggro: 6, respawn: 30, loot: 0.08 },
   wraith:     { name: 'Restless Wraith', level: 13, hp: 130, atk: 17, def: 5,  xp: 46,   gold: [10, 26],   moveEvery: 4, aggro: 7, respawn: 30, loot: 0.09 },
-  lich:       { name: 'Morvath the Lich', level: 18, hp: 2100, atk: 27, def: 11, xp: 900, gold: [250, 450], moveEvery: 5, aggro: 9, respawn: 240, boss: true, legendaries: ['lichstaff', 'grimoire', 'shadowfang'] },
+  lich:       { name: 'Morvath the Lich', level: 18, hp: 2100, atk: 27, def: 11, xp: 900, gold: [250, 450], moveEvery: 5, aggro: 9, respawn: 240, boss: true, legendaries: ['lichstaff', 'grimoire', 'shadowfang'], favor: ['weapon', 'head'], trophy: 'phylactery' },
   bat:        { name: 'Cave Bat',       level: 6,  hp: 30,   atk: 8,  def: 1,  xp: 14,   gold: [3, 9],     moveEvery: 3, aggro: 7, respawn: 20, loot: 0.05 },
-  boneking:   { name: 'The Bone King',  level: 15, hp: 1400, atk: 24, def: 10, xp: 500,  gold: [150, 300], moveEvery: 4, aggro: 8, respawn: 180, boss: true, legendaries: ['bonecrown', 'runeblade', 'shadowfang'] },
+  boneking:   { name: 'The Bone King',  level: 15, hp: 1400, atk: 24, def: 10, xp: 500,  gold: [150, 300], moveEvery: 4, aggro: 8, respawn: 180, boss: true, legendaries: ['bonecrown', 'runeblade', 'shadowfang'], favor: ['weapon', 'head'], trophy: 'bonejaw' },
   // Saltmere coast
   crab:       { name: 'Shore Crab',     level: 8,  hp: 70,   atk: 11, def: 9,  xp: 22,   gold: [5, 14],    moveEvery: 6, aggro: 4, respawn: 20, loot: 0.07 },
   pirate:     { name: 'Wrecker Pirate', level: 11, hp: 110,  atk: 15, def: 7,  xp: 40,   gold: [12, 30],   moveEvery: 4, aggro: 6, respawn: 25, loot: 0.12, elite: true },
-  crabking:   { name: 'Old Pincer',     level: 14, hp: 1700, atk: 22, def: 16, xp: 650,  gold: [200, 380], moveEvery: 6, aggro: 8, respawn: 200, boss: true, legendaries: ['pincerclaw', 'drownedring', 'tidecaller'] },
+  crabking:   { name: 'Old Pincer',     level: 14, hp: 1700, atk: 22, def: 16, xp: 650,  gold: [200, 380], moveEvery: 6, aggro: 8, respawn: 200, boss: true, legendaries: ['pincerclaw', 'drownedring', 'tidecaller'], favor: ['offhand', 'chest'], trophy: 'pincertip' },
   // Mirelands
   wisp:       { name: 'Bog Wisp',       level: 15, hp: 140,  atk: 19, def: 4,  xp: 55,   gold: [10, 28],   moveEvery: 3, aggro: 7, respawn: 25, loot: 0.08 },
   toad:       { name: 'Bog Toad',       level: 12, hp: 120,  atk: 15, def: 6,  xp: 38,   gold: [8, 22],    moveEvery: 6, aggro: 5, respawn: 25, loot: 0.08 },
   zombie:     { name: 'Crypt Ghoul',    level: 16, hp: 190,  atk: 19, def: 8,  xp: 60,   gold: [15, 35],   moveEvery: 6, aggro: 7, respawn: 30, loot: 0.14, elite: true },
-  drowned:    { name: 'The Drowned Lord', level: 25, hp: 3200, atk: 34, def: 14, xp: 1500, gold: [400, 700], moveEvery: 4, aggro: 9, respawn: 300, boss: true, legendaries: ['tidecaller', 'drownedring', 'grimoire', 'halo', 'sunfire'] },
+  drowned:    { name: 'The Drowned Lord', level: 25, hp: 3200, atk: 34, def: 14, xp: 1500, gold: [400, 700], moveEvery: 4, aggro: 9, respawn: 300, boss: true, legendaries: ['tidecaller', 'drownedring', 'grimoire', 'halo', 'sunfire'], favor: ['ring', 'chest'], trophy: 'drownedpearl' },
   // Frostpeak
   icewolf:    { name: 'Frost Wolf',     level: 20, hp: 230,  atk: 23, def: 10, xp: 80,   gold: [15, 40],   moveEvery: 3, aggro: 7, respawn: 25, loot: 0.08 },
   yeti:       { name: 'Yeti',           level: 24, hp: 380,  atk: 29, def: 12, xp: 130,  gold: [25, 60],   moveEvery: 5, aggro: 6, respawn: 35, loot: 0.15, elite: true },
-  frostjaw:   { name: 'Frostjaw',       level: 32, hp: 5200, atk: 44, def: 18, xp: 3000, gold: [800, 1200], moveEvery: 4, aggro: 9, respawn: 420, boss: true, legendaries: ['frostfang', 'frostbrand', 'aegis', 'wolfpelt'] },
+  frostjaw:   { name: 'Frostjaw',       level: 32, hp: 5200, atk: 44, def: 18, xp: 3000, gold: [800, 1200], moveEvery: 4, aggro: 9, respawn: 420, boss: true, legendaries: ['frostfang', 'frostbrand', 'aegis', 'wolfpelt'], favor: ['weapon', 'chest'], trophy: 'frostfangt' },
   // Summoned by necromancers
   minion:     { name: 'Risen Skeleton', level: 1,  hp: 60,   atk: 0,  def: 4,  xp: 0,    gold: [0, 0],     moveEvery: 3, aggro: 6, respawn: 0 },
 };
