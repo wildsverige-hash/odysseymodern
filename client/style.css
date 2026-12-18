@@ -1,0 +1,47 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #14110d; color: #e8dcc0; font: 14px/1.35 Georgia, 'Times New Roman', serif; }
+#app { display: flex; height: 100vh; gap: 0; }
+#game-wrap { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; background: #0b0a08; }
+#game { image-rendering: pixelated; max-width: 100%; max-height: 100vh; aspect-ratio: 4 / 3; width: min(100%, calc(100vh * 4 / 3)); border: 3px solid #5a4630; }
+#mapname { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); font-size: 22px; letter-spacing: 2px; text-shadow: 0 2px 4px #000; pointer-events: none; transition: opacity 1s; }
+#side { width: 300px; display: flex; flex-direction: column; padding: 12px; background: linear-gradient(#2b2219, #1c1610); border-left: 3px solid #5a4630; }
+h1 { margin: 0 0 8px; font-size: 24px; color: #f0c870; text-align: center; letter-spacing: 3px; text-shadow: 0 2px 0 #000; }
+h2 { margin: 12px 0 6px; font-size: 15px; color: #f0c870; border-bottom: 1px solid #5a4630; }
+h2 small { color: #a8987a; font-weight: normal; }
+.bar { position: relative; height: 18px; background: #000; border: 1px solid #5a4630; margin-bottom: 4px; }
+.fill { height: 100%; transition: width .2s; }
+.hp { background: linear-gradient(#e04848, #8a1c1c); }
+.xp { background: linear-gradient(#5ab0ff, #1d4f8a); }
+.bar span { position: absolute; inset: 0; text-align: center; font-size: 12px; line-height: 16px; text-shadow: 0 1px 1px #000; }
+.row { display: flex; justify-content: space-between; margin: 2px 0; }
+.row small { color: #a8987a; }
+#inv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.slot { height: 52px; background: #120e0a; border: 1px solid #5a4630; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; font-size: 11px; text-align: center; position: relative; user-select: none; }
+.slot:hover { border-color: #f0c870; }
+.slot canvas { width: 28px; height: 28px; image-rendering: pixelated; }
+.slot .count { position: absolute; right: 3px; bottom: 1px; color: #fff; font-size: 11px; }
+#chat { flex: 1; overflow-y: auto; background: #0e0b08; border: 1px solid #5a4630; padding: 6px; font-size: 13px; min-height: 120px; word-wrap: break-word; }
+#chat div { margin-bottom: 2px; }
+#chat b { color: #f0c870; }
+#chat-input { margin-top: 6px; padding: 6px; background: #0e0b08; border: 1px solid #5a4630; color: #e8dcc0; font: inherit; }
+.keys { margin-top: 6px; font-size: 11px; color: #8c7d62; }
+.panel { position: absolute; background: rgba(28, 22, 16, .96); border: 3px solid #8a6a40; padding: 10px; min-width: 300px; box-shadow: 0 6px 20px #000; }
+.panel-head { display: flex; justify-content: space-between; font-size: 18px; color: #f0c870; margin-bottom: 8px; }
+.panel button { background: none; border: none; color: #e8dcc0; font-size: 16px; cursor: pointer; }
+.shop-item { display: flex; justify-content: space-between; gap: 12px; padding: 6px; border: 1px solid #3c2f20; margin-bottom: 4px; cursor: pointer; }
+.shop-item:hover { background: #3c2f20; }
+.shop-item .price { color: #ffd700; }
+.hint { font-size: 11px; color: #8c7d62; margin-top: 6px; }
+.hidden { display: none !important; }
+#login { position: fixed; inset: 0; background: radial-gradient(#2b2219, #0b0a08); display: flex; align-items: center; justify-content: center; }
+#login-form { display: flex; flex-direction: column; gap: 10px; width: 320px; padding: 24px; background: #1c1610; border: 3px solid #8a6a40; }
+#login-form h1 { font-size: 30px; }
+#login-form p { margin: 0; text-align: center; color: #a8987a; }
+#login-form input, #login-form button { padding: 10px; font: inherit; background: #0e0b08; color: #e8dcc0; border: 1px solid #5a4630; }
+#login-form button { background: #8a6a40; color: #fff; cursor: pointer; font-size: 16px; }
+#login-form button:hover { background: #a8824f; }
+#looks { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+#looks canvas { width: 48px; height: 48px; image-rendering: pixelated; border: 2px solid transparent; cursor: pointer; background: #2f4a22; }
+#looks canvas.sel { border-color: #f0c870; }
+#login-error { color: #ff7b7b; min-height: 18px; text-align: center; }
+@media (max-width: 800px) { #app { flex-direction: column; } #side { width: 100%; height: 45vh; } }

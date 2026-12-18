@@ -1,0 +1,24 @@
+{
+  "name": "vildmark-online",
+  "version": "1.0.0",
+  "description": "Ett eget 2D-MMORPG i webbläsaren",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wildsverige-hash/odysseymodern.git"
+  },
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/wildsverige-hash/odysseymodern/issues"
+  },
+  "homepage": "https://github.com/wildsverige-hash/odysseymodern#readme",
+  "dependencies": {
+    "ws": "^8.23.3"
+  },
+  "type": "module",
+  "private": true
+}
