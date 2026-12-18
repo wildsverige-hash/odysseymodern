@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { buildWorld, walkable, inSafeZone, T } from './world.js';
 import { MONSTERS, SHOPS, QUESTS, xpForLevel } from './data.js';
+import { SKILLS, skillLevel, skillXpAt, TREES, ORES, oreAt, FISH, fishAt, RECIPES, STUMP_OF, REGROW_MS, actionMs, successChance, burnChance } from './skills.js';
 import { CLASSES, SPELLS, TALENTS, TALENT_BY_ID, TIER_REQ, talentPoints, MAX_LEVEL } from './classes.js';
 import {
   GOODS, SLOTS, LEGENDARIES, RARITY_COLOR, isEquip, itemInfo, itemStats, itemValue, canEquip, makeItem, makeLegendary,
@@ -118,7 +119,7 @@ function defaultChar(look, cls) {
   return {
     look, cls, map: 'overworld', x: s.x, y: s.y, dir: 'down', level: 1, xp: 0, gold: 20,
     hp: 9999, mp: 9999, en: 100, ...starterKit(cls), talents: {}, quests: {}, chests: {},
-    kills: 0, deaths: 0, bossKills: 0, wv: WORLD_VERSION,
+    kills: 0, deaths: 0, bossKills: 0, skills: {}, wv: WORLD_VERSION,
   };
 }
 // Characters from before classes existed get the class picked at login and a fresh kit.
@@ -234,6 +235,7 @@ function charPayload(p) {
       melee: Math.round((p.s.melee - 1) * 100), spellPct: Math.round((p.s.spellMul - 1) * 100), heal: Math.round((p.s.heal - 1) * 100),
     },
     record: { kills: p.kills, deaths: p.deaths, bossKills: p.bossKills },
+    skills: Object.fromEntries(Object.keys(SKILLS).map((k) => { const xp = p.skills[k] || 0, lv = skillLevel(xp); return [k, { lv, xp, cur: skillXpAt(lv), next: skillXpAt(lv + 1) }]; })),
     repairCost: repairCost(p),
     ...questInfo(p),
   };
@@ -347,12 +349,13 @@ function persist(p) {
   acc.char = {
     look: p.look, cls: p.cls, map: p.map, x: p.x, y: p.y, dir: p.dir, level: p.level, xp: p.xp, gold: p.gold,
     hp: p.hp, mp: Math.floor(p.mp), en: Math.floor(p.en), inv: p.inv, eq: p.eq, talents: p.talents,
-    quests: p.quests, chests: p.chests, kills: p.kills, deaths: p.deaths, bossKills: p.bossKills, wv: WORLD_VERSION,
+    quests: p.quests, chests: p.chests, kills: p.kills, deaths: p.deaths, bossKills: p.bossKills, skills: p.skills, wv: WORLD_VERSION,
   };
   accountsDirty = true;
 }
 
 function changeMap(p, mapId, x, y) {
+  stopGather(p); cancelTrade(p, 'The trade was cancelled.');
   p.map = mapId; p.x = x; p.y = y;
   for (const m of monsters.values()) if (m.owner === p.id) { m.map = mapId; m.x = x; m.y = y; m.target = null; }
   send(p, mapPayload(mapId));
@@ -451,18 +454,18 @@ function healPlayer(p, amount, quiet) {
   return gained;
 }
 
-function hurtPlayer(p, raw, src) {
+function hurtPlayer(p, raw, src, o = {}) {
   if (p.dead) return;
   const now = Date.now();
   p.lastHurt = now;
-  if (Math.random() * 100 < p.s.dodge) { fx(p.map, { kind: 'status', x: p.x, y: p.y, text: 'Dodge', color: '#c8d8ff' }); return; }
+  if (!o.pure && Math.random() * 100 < p.s.dodge) { fx(p.map, { kind: 'status', x: p.x, y: p.y, text: 'Dodge', color: '#c8d8ff' }); return; }
   if (p.s.dr >= 100) { fx(p.map, { kind: 'status', x: p.x, y: p.y, text: 'Immune', color: '#fff6c0' }); return; }
   const lvl = src ? MONSTERS[src.kind]?.level || 1 : 1;
-  let dmg = raw * (1 - p.s.armor / (p.s.armor + 40 + lvl * 5)) * (1 - p.s.dr / 100);
+  let dmg = (o.pure ? raw : raw * (1 - p.s.armor / (p.s.armor + 40 + lvl * 5))) * (1 - p.s.dr / 100);
   dmg = Math.max(1, Math.round(dmg));
   p.hp -= dmg;
   p.vdirty = true;
-  fx(p.map, { kind: 'dmg', x: p.x, y: p.y, value: dmg, color: '#ff5b5b', target: p.id, src: src?.id });
+  fx(p.map, { kind: 'dmg', x: p.x, y: p.y, value: dmg, color: o.color || '#ff5b5b', target: p.id, src: src?.id });
   if (src && p.s.thorns && !src.dead) dealToMonster(p, src, Math.max(1, Math.round(dmg * p.s.thorns / 100)), { color: '#ffb0b0' });
   if (Math.random() < 0.05) wear(p, ['head', 'chest', 'offhand'][rand(0, 2)]);
   if (p.hp <= 0) {
@@ -486,6 +489,7 @@ function wear(p, slot) {
 
 function killPlayer(p, killerName) {
   p.dead = true;
+  stopGather(p); cancelTrade(p, `${p.name} has fallen. The trade was cancelled.`);
   p.deaths++;
   const lost = Math.floor(p.gold * 0.1);
   p.gold -= lost;
@@ -511,6 +515,7 @@ function killMonster(mon, killer) {
   mon.respawnAt = Date.now() + def.respawn * 1000;
   mon.fx = [];
   killer.kills++;
+  if (mon.temp) { gainXp(killer, Math.round(def.xp / 3)); charDirty(killer); return; }
   if (def.boss) killer.bossKills++;
   gainXp(killer, def.xp);
   questKill(killer, mon.kind);
@@ -782,7 +787,8 @@ function handle(p, msg) {
   const now = Date.now();
   switch (msg.t) {
     case 'move': {
-      if (p.dead || !DIRS[msg.dir] || now - p.lastMove < 140 || has(p, 'stun')) return;
+      if (p.dead || !DIRS[msg.dir] || now - p.lastMove < (has(p, 'slow') ? 270 : 140) || has(p, 'stun')) return;
+      if (p.gather) stopGather(p);
       p.lastMove = now;
       p.dir = msg.dir;
       const [nx, ny] = facing(p);
@@ -812,6 +818,7 @@ function handle(p, msg) {
       return;
     }
     case 'attack': {
+      if (p.gather) stopGather(p);
       if (p.dead || now - p.lastAttack < p.s.speed || has(p, 'stun')) return;
       p.lastAttack = now;
       const [tx, ty] = facing(p);
@@ -826,14 +833,16 @@ function handle(p, msg) {
       }
       return;
     }
-    case 'cast': return castSpell(p, msg.spell);
+    case 'cast': if (p.gather) stopGather(p); return castSpell(p, msg.spell);
     case 'use': {
       const i = Number(msg.slot);
       const it = p.inv[i];
       if (p.dead || !it) return;
       if (isEquip(it)) return equip(p, i);
       const g = GOODS[it.k];
-      if (!g || now - p.lastPotion < 800) return;
+      if (!g) return;
+      if (!g.heal && !g.mana) return sys(p, g.mat ? `${g.name} is a crafting material. Sell it to a merchant or trade it.` : `You can't use ${g.name}.`, '#c8b890');
+      if (now - p.lastPotion < 800) return;
       p.lastPotion = now;
       if (g.heal) healPlayer(p, g.heal);
       if (g.mana) { p.mp = Math.min(p.s.maxMp, p.mp + g.mana); fx(p.map, { kind: 'heal', x: p.x, y: p.y, value: `+${g.mana}`, color: '#6ab8ff', target: p.id, mana: true }); }
@@ -842,7 +851,7 @@ function handle(p, msg) {
       return;
     }
     case 'quaff': {
-      const kinds = msg.kind === 'mana' ? ['manapot', 'bigmana'] : ['potion', 'bigpotion', 'elixir'];
+      const kinds = msg.kind === 'mana' ? ['manapot', 'bigmana'] : ['potion', 'bigpotion', 'elixir', 'ctrout', 'cmackerel', 'ceel', 'cicefish'];
       const i = p.inv.findIndex((s) => s && !isEquip(s) && kinds.includes(s.k));
       if (i >= 0) handle(p, { t: 'use', slot: i });
       else sys(p, msg.kind === 'mana' ? 'You have no mana potions.' : 'You have no healing potions.', '#c8b890');
@@ -942,9 +951,14 @@ function handle(p, msg) {
         return;
       }
       if (tile === T.CHEST) return openChest(p, map, tx, ty);
+      if (p.gather) { stopGather(p); return; }
       const npc = map.npcs.find((n) => n.x === tx && n.y === ty)
         || map.npcs.find((n) => Math.abs(n.x - p.x) + Math.abs(n.y - p.y) === 1);
-      if (!npc) return;
+      if (!npc) {
+        const other = [...players.values()].find((q) => q !== p && q.map === p.map && q.x === tx && q.y === ty && !q.dead);
+        if (other) return tradeRequest(p, other);
+        return tryGather(p, map, tx, ty, tile);
+      }
       npc.dir = ({ up: 'down', down: 'up', left: 'right', right: 'left' })[p.dir];
       npc.talkUntil = now + 4000;
       p.dialogNpc = npc.id;
@@ -969,6 +983,7 @@ function handle(p, msg) {
       send(p, { t: 'shop', npc: npc.name, items: shopItems(npc.shop) });
       return;
     }
+    case 'ptrade': return tradeMsg(p, msg);
     case 'quest': {
       const q = QUEST_BY_ID[msg.id];
       const npc = maps[p.map].npcs.find((n) => n.id === p.dialogNpc);
@@ -1021,7 +1036,7 @@ function command(p, text) {
   const [cmd, ...rest] = text.split(' ');
   switch (cmd.toLowerCase()) {
     case '/help':
-      return sys(p, 'Commands: /who, /w <name> <text> (whisper), /s <text> (say, nearby only), /help');
+      return sys(p, 'Commands: /who, /w <name> <text> (whisper), /s <text> (say, nearby only), /trade <name>, /skills, /help');
     case '/who':
       return sys(p, `Online (${players.size}): ${[...players.values()].map((q) => `${q.name} [${q.level} ${CLASSES[q.cls].name}]`).join(', ')}`);
     case '/w': {
@@ -1031,6 +1046,13 @@ function command(p, text) {
       send(target, { t: 'chat', from: `${p.name} whispers`, text: body, color: '#f8a' });
       return send(p, { t: 'chat', from: `To ${target.name}`, text: body, color: '#f8a' });
     }
+    case '/trade': {
+      const target = [...players.values()].find((q) => q.name.toLowerCase() === (rest[0] || '').toLowerCase());
+      if (!target || target === p) return sys(p, 'Usage: /trade <name> (they must be close to you).');
+      return tradeRequest(p, target);
+    }
+    case '/skills':
+      return sys(p, Object.entries(SKILLS).map(([k, S]) => `${S.name} ${skillLevel(p.skills[k] || 0)}`).join(' · '), '#9fd3ff');
     case '/s': case '/say':
       return broadcast({ t: 'chat', from: p.name, text: rest.join(' '), id: p.id, local: true, color: '#fff' }, p.map);
     case '/g': case '/global':
@@ -1070,10 +1092,245 @@ function login(ws, msg) {
   p.inv = Array.from({ length: INV_SIZE }, (_, i) => p.inv?.[i] || null);
   p.eq = Object.fromEntries(SLOTS.map((s) => [s, p.eq?.[s] || null]));
   p.kills = p.kills || 0; p.deaths = p.deaths || 0; p.bossKills = p.bossKills || 0;
+  p.skills = p.skills || {};
   if (c.wv !== WORLD_VERSION || !maps[p.map] || !walkable(maps[p.map], p.x, p.y)) Object.assign(p, { map: 'overworld', ...maps.overworld.respawns[0] });
   p.hp = p.hp > 0 ? p.hp : 9999; p.mp = p.mp ?? 9999; p.en = p.en ?? 100;
   refresh(p);
   return { player: p };
+}
+
+
+// ---------- Gathering skills ----------
+const regrow = [];
+const skillLv = (p, k) => skillLevel(p.skills[k] || 0);
+function setTile(map, x, y, v) {
+  map.tiles[y * map.w + x] = v;
+  broadcast({ t: 'tile', map: map.id, x, y, v }, map.id);
+}
+function skillXp(p, k, xp) {
+  const before = skillLv(p, k);
+  p.skills[k] = (p.skills[k] || 0) + xp;
+  const after = skillLv(p, k);
+  if (after > before) {
+    sys(p, `Your ${SKILLS[k].name} is now level ${after}!`, '#7dff9b');
+    fx(p.map, { kind: 'skillup', x: p.x, y: p.y, id: p.id, skill: k, lv: after });
+  }
+  charDirty(p);
+}
+const WATER_TILES = new Set([T.WATER, T.MURK]);
+function tryGather(p, map, x, y, tile) {
+  let g = null;
+  if (TREES[tile]) g = { skill: 'woodcutting', node: TREES[tile] };
+  else if (tile === T.ROCK) g = { skill: 'mining', node: ORES[oreAt(map, x, y)] };
+  else if (WATER_TILES.has(tile)) g = { skill: 'fishing', node: FISH[fishAt(map, x, y)] };
+  else if (tile === T.FIRE) {
+    const lv = skillLv(p, 'cooking');
+    const raw = p.inv.find((it) => it && !isEquip(it) && RECIPES[it.k]);
+    if (!raw) return sys(p, 'You have nothing to cook. Catch some fish first.', '#c8b890');
+    if (!p.inv.some((it) => it && !isEquip(it) && RECIPES[it.k] && RECIPES[it.k].lvl <= lv)) return sys(p, `You need Cooking level ${RECIPES[raw.k].lvl} to cook ${GOODS[raw.k].name}.`, '#ff9a6a');
+    g = { skill: 'cooking', node: null };
+  } else if (tile === T.STUMP) return sys(p, 'Only a stump is left. The tree will grow back soon.', '#c8b890');
+  else if (tile === T.RUBBLE) return sys(p, 'This rock is mined out. It will refill soon.', '#c8b890');
+  if (!g) return;
+  const lv = skillLv(p, g.skill);
+  if (g.node && lv < g.node.lvl) return sys(p, `You need ${SKILLS[g.skill].name} level ${g.node.lvl} to gather ${GOODS[g.node.item].name} here.`, '#ff9a6a');
+  if (g.node && !p.inv.some((it) => !it || (!isEquip(it) && it.k === g.node.item && it.n < 99))) return sys(p, 'Your bag is full.', '#ff7b7b');
+  const ms = actionMs(lv);
+  p.gather = { ...g, map: map.id, x, y, tile, next: Date.now() + ms };
+  send(p, { t: 'gather', skill: g.skill, ms, label: g.node ? GOODS[g.node.item].name : 'Cooking' });
+}
+function stopGather(p, why) {
+  if (!p.gather) return;
+  p.gather = null;
+  send(p, { t: 'gather', stop: true });
+  if (why) sys(p, why, '#c8b890');
+}
+function gatherTick(p, now) {
+  const g = p.gather;
+  if (!g || now < g.next) return;
+  const map = maps[p.map];
+  if (p.map !== g.map || map.tiles[g.y * map.w + g.x] !== g.tile || Math.abs(p.x - g.x) + Math.abs(p.y - g.y) !== 1) return stopGather(p);
+  const lv = skillLv(p, g.skill);
+  fx(p.map, { kind: 'gatherhit', id: p.id, x: g.x, y: g.y, skill: g.skill });
+  if (g.skill === 'cooking') {
+    const i = p.inv.findIndex((it) => it && !isEquip(it) && RECIPES[it.k] && RECIPES[it.k].lvl <= lv);
+    if (i < 0) return stopGather(p, 'You have cooked everything you can.');
+    const raw = p.inv[i], r = RECIPES[raw.k];
+    if (--raw.n <= 0) p.inv[i] = null;
+    if (Math.random() < burnChance(lv, r.lvl)) {
+      giveOrDrop(p, { k: 'burnt', n: 1 });
+      fx(p.map, { kind: 'status', x: p.x, y: p.y, text: 'Burnt!', color: '#a08070' });
+      skillXp(p, 'cooking', 1);
+    } else {
+      giveOrDrop(p, { k: r.out, n: 1 });
+      fx(p.map, { kind: 'pickup', id: p.id, x: p.x, y: p.y, item: r.out, amount: 1, name: GOODS[r.out].name });
+      skillXp(p, 'cooking', r.xp);
+    }
+    charDirty(p);
+  } else if (Math.random() < successChance(lv, g.node.lvl)) {
+    if (!addItem(p, { k: g.node.item, n: 1 })) return stopGather(p, 'Your bag is full.');
+    fx(p.map, { kind: 'pickup', id: p.id, x: p.x, y: p.y, item: g.node.item, amount: 1, name: GOODS[g.node.item].name });
+    skillXp(p, g.skill, g.node.xp);
+    if (g.skill === 'mining' && Math.random() < 0.025 + lv * 0.0005) {
+      giveOrDrop(p, { k: 'gem', n: 1 });
+      sys(p, 'You found an uncut gem in the rock!', '#c070ff');
+      fx(p.map, { kind: 'bigdrop', x: g.x, y: g.y, r: 'epic' });
+    }
+    const depleteAt = g.skill === 'woodcutting' ? 0.16 : g.skill === 'mining' ? 0.3 : 0;
+    if (Math.random() < depleteAt) {
+      const v = g.skill === 'woodcutting' ? STUMP_OF[g.tile] : T.RUBBLE;
+      setTile(map, g.x, g.y, v);
+      regrow.push({ map: map.id, x: g.x, y: g.y, v: g.tile, at: now + REGROW_MS });
+      fx(p.map, { kind: g.skill === 'woodcutting' ? 'treefall' : 'rockbreak', x: g.x, y: g.y, tile: g.tile });
+      for (const q of players.values()) if (q.gather && q.gather.map === map.id && q.gather.x === g.x && q.gather.y === g.y) stopGather(q, g.skill === 'woodcutting' ? 'The tree falls. A new one will grow in a couple of minutes.' : 'The rock is mined out.');
+      return;
+    }
+  }
+  if (!p.gather) return;
+  const ms = actionMs(lv);
+  p.gather.next = now + ms;
+  send(p, { t: 'gather', skill: g.skill, ms, label: g.node ? GOODS[g.node.item].name : 'Cooking' });
+}
+
+// ---------- Player trading ----------
+const trades = new Map();
+function tradeRequest(p, q) {
+  if (p.dead || q.dead) return;
+  if (q.map !== p.map || dist(p, q) > 6) return sys(p, `${q.name} is too far away to trade.`, '#c8b890');
+  if (p.trade || q.trade) return sys(p, `${p.trade ? 'You are' : `${q.name} is`} already trading.`, '#c8b890');
+  if (q.invite && q.invite.from === p.id && q.invite.until > Date.now()) return sys(p, `You already asked ${q.name}.`, '#c8b890');
+  if (p.invite && p.invite.from === q.id && p.invite.until > Date.now()) return openTrade(q, p);
+  q.invite = { from: p.id, until: Date.now() + 30000 };
+  send(q, { t: 'ptradeInvite', from: p.id, name: p.name });
+  sys(p, `You asked ${q.name} to trade.`, '#9fd3ff');
+}
+function openTrade(a, b) {
+  a.invite = null; b.invite = null;
+  const t = { id: newId('t'), a: a.id, b: b.id, offer: { [a.id]: { items: [], gold: 0 }, [b.id]: { items: [], gold: 0 } }, ready: {} };
+  trades.set(t.id, t);
+  a.trade = t.id; b.trade = t.id;
+  stopGather(a); stopGather(b);
+  sendTrade(t);
+}
+function tradeView(t, p) {
+  const other = players.get(t.a === p.id ? t.b : t.a);
+  const side = (pl) => ({ items: t.offer[pl.id].items.map((o) => ({ slot: o.slot, item: describe(o.ref) })), gold: t.offer[pl.id].gold, ready: !!t.ready[pl.id] });
+  return { t: 'ptrade', id: t.id, name: other.name, mine: side(p), theirs: side(other) };
+}
+function sendTrade(t) { for (const id of [t.a, t.b]) { const p = players.get(id); if (p) send(p, tradeView(t, p)); } }
+function cancelTrade(p, why) {
+  const t = p.trade && trades.get(p.trade);
+  if (!t) return;
+  trades.delete(t.id);
+  for (const id of [t.a, t.b]) { const q = players.get(id); if (!q) continue; q.trade = null; send(q, { t: 'ptrade', closed: true }); if (why) sys(q, why, '#c8b890'); }
+}
+function tradeMsg(p, msg) {
+  if (msg.action === 'request') { const q = players.get(msg.id); if (q && q !== p) tradeRequest(p, q); return; }
+  if (msg.action === 'accept') {
+    const q = p.invite && players.get(p.invite.from);
+    if (!q || p.invite.until < Date.now()) { p.invite = null; return sys(p, 'That trade offer has expired.', '#c8b890'); }
+    if (q.trade || p.trade || q.map !== p.map || dist(p, q) > 8) { p.invite = null; return sys(p, 'The trade could not be started.', '#c8b890'); }
+    return openTrade(q, p);
+  }
+  if (msg.action === 'decline') { const q = p.invite && players.get(p.invite.from); p.invite = null; if (q) sys(q, `${p.name} declined to trade.`, '#c8b890'); return; }
+  const t = p.trade && trades.get(p.trade);
+  if (!t) return;
+  if (msg.action === 'cancel') return cancelTrade(p, `${p.name} cancelled the trade.`);
+  const mine = t.offer[p.id];
+  if (msg.action === 'offer') {
+    const i = Number(msg.slot), it = p.inv[i];
+    const at = mine.items.findIndex((o) => o.slot === i);
+    if (at >= 0) mine.items.splice(at, 1);
+    else if (it && mine.items.length < 12) mine.items.push({ slot: i, ref: it });
+    t.ready = {};
+  } else if (msg.action === 'gold') {
+    mine.gold = Math.max(0, Math.min(p.gold, Math.floor(Number(msg.amount) || 0)));
+    t.ready = {};
+  } else if (msg.action === 'ready') {
+    t.ready[p.id] = true;
+    if (t.ready[t.a] && t.ready[t.b]) return finishTrade(t);
+  }
+  sendTrade(t);
+}
+function finishTrade(t) {
+  const A = players.get(t.a), B = players.get(t.b);
+  if (!A || !B) return;
+  const valid = (pl) => t.offer[pl.id].items.every((o) => pl.inv[o.slot] === o.ref) && pl.gold >= t.offer[pl.id].gold;
+  if (!valid(A) || !valid(B)) return cancelTrade(A, 'The items on offer changed. The trade was cancelled.');
+  const freeAfter = (pl) => pl.inv.filter((s) => !s).length + t.offer[pl.id].items.length;
+  if (freeAfter(A) < t.offer[B.id].items.length || freeAfter(B) < t.offer[A.id].items.length) return cancelTrade(A, 'Not enough room in a bag. The trade was cancelled.');
+  const take = (pl) => t.offer[pl.id].items.map((o) => { pl.inv[o.slot] = null; return o.ref; });
+  const fromA = take(A), fromB = take(B);
+  for (const it of fromA) B.inv[B.inv.findIndex((s) => !s)] = it;
+  for (const it of fromB) A.inv[A.inv.findIndex((s) => !s)] = it;
+  const ga = t.offer[A.id].gold, gb = t.offer[B.id].gold;
+  A.gold += gb - ga; B.gold += ga - gb;
+  trades.delete(t.id);
+  for (const pl of [A, B]) { pl.trade = null; send(pl, { t: 'ptrade', closed: true, done: true }); sys(pl, 'Trade complete!', '#7dff9b'); fx(pl.map, { kind: 'coins', x: pl.x, y: pl.y, id: pl.id }); charDirty(pl); }
+}
+
+// ---------- Monster spells ----------
+function monsterCast(mon, sp, tgt, now) {
+  const def = MONSTERS[mon.kind];
+  const map = maps[mon.map];
+  const enraged = def.boss && mon.hp < mon.maxHp * 0.35;
+  mon.cds = mon.cds || {};
+  mon.cds[sp.id] = now + sp.cd * 1000 * (enraged ? 0.6 : 1);
+  mon.nextCast = now + (def.boss ? (enraged ? 1500 : 2500) : 4500);
+  const tiles = [], seen = new Set();
+  const add = (x, y) => { const k = x + ',' + y; if (!seen.has(k) && walkable(map, x, y)) { seen.add(k); tiles.push([x, y]); } };
+  const area = (cx, cy, r) => { for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) if (Math.abs(x - cx) + Math.abs(y - cy) <= r + (r >= 2 ? 1 : 0)) add(x, y); };
+  const dx = tgt.x - mon.x, dy = tgt.y - mon.y;
+  const [ux, uy] = Math.abs(dx) >= Math.abs(dy) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dy) || 1];
+  mon.dir = ux > 0 ? 'right' : ux < 0 ? 'left' : uy > 0 ? 'down' : 'up';
+  switch (sp.kind) {
+    case 'slam': area(mon.x, mon.y, sp.r || 1); break;
+    case 'target': area(tgt.x, tgt.y, sp.r || 0); break;
+    case 'line': {
+      const w = Math.floor((sp.width || 1) / 2);
+      for (let i = 1; i <= sp.len; i++) for (let o = -w; o <= w; o++) add(mon.x + ux * i + uy * o, mon.y + uy * i + ux * o);
+      break;
+    }
+    case 'rain': {
+      area(tgt.x, tgt.y, 0);
+      for (let i = 0; i < 60 && tiles.length < sp.count; i++) area(tgt.x + rand(-3, 3), tgt.y + rand(-3, 3), sp.r || 0);
+      break;
+    }
+  }
+  fx(mon.map, { kind: 'telegraph', id: mon.id, tiles, ms: sp.delay, color: sp.color, name: sp.name, boss: !!def.boss, shape: sp.kind });
+  if (def.boss && enraged && !mon.enraged) { mon.enraged = true; broadcast({ t: 'chat', from: null, text: `${def.name} becomes enraged!`, color: '#ff5b5b' }, mon.map); }
+  mon.castUntil = now + sp.delay + 200;
+  setTimeout(() => {
+    if (mon.dead || !monsters.has(mon.id)) return;
+    if (sp.kind === 'summon') return summonAdds(mon, sp);
+    const hit = new Set(tiles.map(([x, y]) => x + ',' + y));
+    fx(mon.map, { kind: 'blast', tiles, color: sp.color, shape: sp.kind, x: mon.x, y: mon.y });
+    const t = Date.now();
+    for (const p of players.values()) {
+      if (p.dead || p.map !== mon.map || !hit.has(p.x + ',' + p.y)) continue;
+      hurtPlayer(p, def.atk * sp.power * frand(0.9, 1.1), mon);
+      if (p.dead) continue;
+      if (sp.stun) { addFx(p, { type: 'stun', until: t + sp.stun * 1000 }); fx(p.map, { kind: 'status', x: p.x, y: p.y, text: 'Stunned!', color: '#ffe680' }); }
+      if (sp.slow) { addFx(p, { type: 'slow', until: t + sp.slow * 1000 }); fx(p.map, { kind: 'status', x: p.x, y: p.y, text: 'Slowed', color: '#9ae0ff' }); }
+      if (sp.dot) addFx(p, { type: 'dot', kind: sp.dot.kind, src: mon.id, until: t + sp.dot.ticks * 1000 + 50, next: t + 1000, dmg: Math.max(1, Math.round(def.atk * sp.dot.power)) });
+    }
+  }, sp.delay);
+}
+function summonAdds(mon, sp) {
+  const now = Date.now();
+  const alive = [...monsters.values()].filter((m) => m.summoner === mon.id && !m.dead).length;
+  const map = maps[mon.map];
+  let made = 0;
+  for (let i = 0; i < 40 && made < Math.min(sp.count, 4 - alive); i++) {
+    const x = mon.x + rand(-2, 2), y = mon.y + rand(-2, 2);
+    if (!free(mon.map, x, y) || inSafeZone(map, x, y)) continue;
+    const def = MONSTERS[sp.summon];
+    const m = { id: newId('m'), kind: sp.summon, name: def.name, map: mon.map, zone: mon.zone, maxHp: def.hp, hp: def.hp, x, y, dir: 'down', dead: false, fx: [],
+      moveTick: 0, atkCd: 5, temp: true, summoner: mon.id, expires: now + 45000, target: mon.target };
+    monsters.set(m.id, m);
+    fx(mon.map, { kind: 'spell', spell: 'raise', x, y, color: sp.color, shape: 'summon' });
+    made++;
+  }
 }
 
 // ---------- Game loop ----------
@@ -1084,6 +1341,10 @@ every(() => {
   const second = tick % 10 === 0;
 
   for (const mon of [...monsters.values()]) {
+    if (mon.temp && (mon.dead || now > mon.expires)) {
+      if (!mon.dead) fx(mon.map, { kind: 'death', x: mon.x, y: mon.y, mkind: mon.kind, id: mon.id, dir: mon.dir });
+      monsters.delete(mon.id); continue;
+    }
     if (mon.dead) { if (now >= mon.respawnAt) spawnMonster(mon); continue; }
     // Damage over time and expired effects
     if (mon.fx.length) {
@@ -1101,6 +1362,7 @@ every(() => {
     const def = MONSTERS[mon.kind];
     if (mon.atkCd > 0) mon.atkCd--;
     if (has(mon, 'stun')) continue;
+    if (mon.castUntil) { if (now < mon.castUntil) continue; mon.castUntil = 0; }
     const slow = has(mon, 'slow');
     // Find target
     let target = mon.target && players.get(mon.target);
@@ -1113,6 +1375,10 @@ every(() => {
         if (d < best && (mon.kind !== 'slime' || d <= 2)) { best = d; target = p; }
       }
       if (target) mon.target = target.id;
+    }
+    if (target && def.spells && now > (mon.nextCast || 0) && Math.random() < (def.boss ? 0.3 : 0.08)) {
+      const ready = def.spells.filter((sp) => now >= (mon.cds?.[sp.id] || 0) && dist(target, mon) <= (sp.range || 1));
+      if (ready.length) { monsterCast(mon, ready[rand(0, ready.length - 1)], target, now); continue; }
     }
     if (target) {
       const dx = target.x - mon.x, dy = target.y - mon.y;
@@ -1159,6 +1425,15 @@ every(() => {
     if (walkable(map, nx, ny) && tile !== T.DOOR && !occupied(map.id, nx, ny)) { n.x = nx; n.y = ny; }
   }
 
+  // Trees and rocks grow back
+  if (second) for (let i = regrow.length - 1; i >= 0; i--) {
+    const r = regrow[i];
+    if (now < r.at) continue;
+    if (occupied(r.map, r.x, r.y)) { r.at = now + 5000; continue; }
+    setTile(maps[r.map], r.x, r.y, r.v);
+    regrow.splice(i, 1);
+  }
+
   // Weather changes every few minutes
   if (now > weather.until) {
     weather.rain = !weather.rain && Math.random() < 0.6;
@@ -1171,7 +1446,11 @@ every(() => {
     if (p.dead) continue;
     for (const f of p.fx) {
       if (f.type === 'hot' && now >= f.next && f.until > now) { f.next += 1000; healPlayer(p, f.amount ?? p.s.maxHp * f.pct / 100); }
+      if (f.type === 'dot' && now >= f.next && f.until > now) { f.next += 1000; hurtPlayer(p, f.dmg, monsters.get(f.src), { pure: true, color: '#8aff40' }); if (p.dead) break; }
     }
+    if (p.dead) continue;
+    if (p.gather) gatherTick(p, now);
+    if (p.trade && second) { const t = trades.get(p.trade); const o = t && players.get(t.a === p.id ? t.b : t.a); if (!o || o.map !== p.map || dist(o, p) > 10) cancelTrade(p, 'You moved too far apart. The trade was cancelled.'); }
     const before = p.fx.length;
     p.fx = p.fx.filter((f) => f.until > now);
     if (p.fx.length !== before) { refresh(p); charDirty(p); }
@@ -1303,6 +1582,7 @@ wss.on('connection', (ws) => {
   });
   ws.on('close', () => {
     if (!player) return;
+    cancelTrade(player, `${player.name} left. The trade was cancelled.`);
     persist(player);
     players.delete(player.id);
     for (const m of [...monsters.values()]) if (m.owner === player.id) despawnMinion(m);

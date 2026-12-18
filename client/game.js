@@ -8,8 +8,8 @@ import { skyAt, clockText, applyLighting } from './light.js';
 import { audio } from './audio.js';
 
 const BLOCKING = new Set([T.WATER, T.TREE, T.WALL, T.ROCK, T.CAVE_WALL, T.WELL, T.FIRE, T.ROOF, T.DEAD_TREE, T.LANTERN, T.BARREL, T.CRATE, T.TORCH,
-  T.SNOW_TREE, T.SWAMP_TREE, T.MURK, T.RUIN_WALL, T.PALM, T.CHEST, T.SIGN]);
-const TALL = new Set([T.TREE, T.DEAD_TREE, T.BUSH, T.ROCK, T.WELL, T.FIRE, T.LANTERN, T.BARREL, T.CRATE, T.SNOW_TREE, T.SWAMP_TREE, T.PALM, T.CHEST, T.SIGN]);
+  T.SNOW_TREE, T.SWAMP_TREE, T.MURK, T.RUIN_WALL, T.PALM, T.CHEST, T.SIGN, T.STUMP, T.RUBBLE]);
+const TALL = new Set([T.TREE, T.DEAD_TREE, T.BUSH, T.ROCK, T.WELL, T.FIRE, T.LANTERN, T.BARREL, T.CRATE, T.SNOW_TREE, T.SWAMP_TREE, T.PALM, T.CHEST, T.SIGN, T.STUMP, T.RUBBLE]);
 const DUSTY = new Set([T.DIRT, T.SAND, T.CAVE_FLOOR, T.DOOR, T.STAIRS_DOWN, T.STAIRS_UP, T.SNOW, T.RUIN_FLOOR, T.SWAMP]);
 const BOSSES = new Set(['boneking', 'drowned', 'frostjaw']);
 const BOSS_LIGHT = { boneking: 'rgba(255,40,90,A)', drowned: 'rgba(60,255,200,A)', frostjaw: 'rgba(120,200,255,A)' };
@@ -53,6 +53,7 @@ let lastMoveSent = 0, lastFrame = performance.now(), lastHud = 0, lastAmb = 0;
 let mmBase = null;
 let region = null, climate = null, fogs = [], snowFlakes = [], dialogQuest = null;
 const held = [];
+let gathering = null, telegraphs = [], ptrade = null, ptInvite = null;
 
 // ---------- canvas sizing ----------
 function resize() {
@@ -201,6 +202,10 @@ function onMessage(m) {
     case 'clock': clockOffset = m.serverTime - Date.now(); dayMs = m.dayMs; raining = m.rain; break;
     case 'map': loadMap(m); break;
     case 'snap': applySnap(m); break;
+    case 'tile': onTile(m); break;
+    case 'gather': gathering = m.stop ? null : { ...m, start: performance.now() }; break;
+    case 'ptradeInvite': showTradeInvite(m); break;
+    case 'ptrade': onPTrade(m); break;
     case 'chat': addChat(m.from, m.text, m.color, m.id); break;
     case 'fx': onFx(m); break;
     case 'shop': closeDialog(); openShop(m); openWin('inventory'); break;
@@ -214,7 +219,7 @@ function onMessage(m) {
 
 let mapsSeen = 0;
 function loadMap(m) {
-  map = m; ents.clear(); drops = []; ghosts = []; me = null;
+  map = m; ents.clear(); drops = []; ghosts = []; me = null; telegraphs = []; gathering = null;
   $('shop').classList.add('hidden'); closeDialog();
   setMapTheme(m.theme); region = null; climate = null;
   npcs = m.npcs.map((n) => ({ ...n, rx: n.x, ry: n.y, walk: 0 }));
@@ -295,7 +300,8 @@ function onChar(c) {
   drawPortrait($('portrait')); drawPortrait($('doll'));
   renderQuests(c);
   renderSpellbar(); renderPotbar();
-  renderInventory(); renderStatsTab(); renderTalents(); renderSpellbook();
+  renderInventory(); renderStatsTab(); renderTalents(); renderSpellbook(); renderSkills();
+  if (ptrade) renderPTrade();
   if (!$('shop').classList.contains('hidden') && shopData) openShop(shopData);
 }
 
@@ -381,6 +387,9 @@ function onFx(f) {
       floaters.push({ x: cx, y: cy - 18, text: f.text, color: f.color, born: now, small: true });
       break;
     case 'spell': onSpellFx(f, now); break;
+    case 'gatherhit': case 'treefall': case 'rockbreak': case 'skillup': onGatherFx(f, now, cx, cy); break;
+    case 'telegraph': onTelegraph(f, now); break;
+    case 'blast': onBlast(f, now); break;
     case 'levelup':
       particles.add({ x: cx, y: cy + 12, size: 26, life: 900, color: '#ffe680', shape: 'ring', glow: true });
       break;
@@ -596,7 +605,7 @@ function statLines(stats) {
 function itemTip(it, opts = {}) {
   if (!it) return '';
   if (!it.b) {
-    return `<div class="tn">${esc(it.name)}</div><div class="tt">Consumable</div><div>${esc(it.desc || '')}</div>${it.n > 1 ? `<div class="tt">Stack: ${it.n}</div>` : ''}<div class="tv">Sells for ${it.value} gold</div>`;
+    return `<div class="tn">${esc(it.name)}</div><div class="tt">${it.mat && it.mat !== 'food' ? 'Material' : 'Consumable'}</div><div>${esc(it.desc || '')}</div>${it.n > 1 ? `<div class="tt">Stack: ${it.n}</div>` : ''}<div class="tv">Sells for ${it.value} gold</div>`;
   }
   const col = RARITY_COLOR[it.r] || '#fff';
   let h = `<div class="tn" style="color:${col}">${esc(it.name)}</div>`;
@@ -741,6 +750,7 @@ function renderInventory() {
       el.onmouseleave = hideTip;
       el.onclick = (e) => {
         hideTip();
+        if (ptrade) { send({ t: 'ptrade', action: 'offer', slot: i }); audio.play('ui'); return; }
         if (e.shiftKey) { send({ t: 'drop', slot: i }); audio.play('ui'); return; }
         send({ t: 'use', slot: i });
         if (!it.b) audio.play('potion');
@@ -756,6 +766,7 @@ function renderInventory() {
     el.ondragover = (e) => { if (dragFrom !== null) { e.preventDefault(); el.classList.add('over'); } };
     el.ondragleave = () => el.classList.remove('over');
     el.ondrop = (e) => { e.preventDefault(); el.classList.remove('over'); if (dragFrom !== null && dragFrom !== i) { send({ t: 'swap', a: dragFrom, b: i }); audio.play('ui'); } };
+    if (ptrade && ptrade.mine.items.some((o) => o.slot === i)) el.classList.add('offered');
     inv.appendChild(el);
   });
   $('inv-count').textContent = `${char.inv.filter(Boolean).length} / ${char.inv.length} slots used`;
@@ -924,6 +935,7 @@ function openShop(m) {
   $('shop').classList.remove('hidden');
 }
 new MutationObserver(() => $('hud').classList.toggle('shopping', !$('shop').classList.contains('hidden'))).observe($('shop'), { attributes: true });
+new MutationObserver(() => $('hud').classList.toggle('trading', !$('ptrade').classList.contains('hidden'))).observe($('ptrade'), { attributes: true });
 document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { $(b.dataset.close).classList.add('hidden'); audio.play('ui'); }));
 
 let titleTimer = 0;
@@ -971,9 +983,11 @@ addEventListener('keydown', (e) => {
   else if (k === 'c') openWin('stats', true);
   else if (k === 't') openWin('talents', true);
   else if (k === 'p') openWin('spells', true);
+  else if (k === 'k') openWin('skills', true);
   else if (k === 'Escape') {
     hideTip();
     if (!$('dialog').classList.contains('hidden')) closeDialog();
+    else if (ptrade) send({ t: 'ptrade', action: 'cancel' });
     else if (!$('shop').classList.contains('hidden')) $('shop').classList.add('hidden');
     else if (!$('charwin').classList.contains('hidden')) $('charwin').classList.add('hidden');
     else $('menu').classList.toggle('hidden');
@@ -1015,7 +1029,8 @@ function blocked(x, y) {
 }
 
 function updateMovement(now) {
-  if (!me || me.dead || !held.length || now - lastMoveSent < MOVE_MS) return;
+  const st = me?.st || [];
+  if (!me || me.dead || !held.length || st.includes('stun') || now - lastMoveSent < (st.includes('slow') ? 275 : MOVE_MS)) return;
   const dir = held[held.length - 1];
   lastMoveSent = now;
   me.dir = dir;
@@ -1193,6 +1208,7 @@ function frame(now) {
     ctx.beginPath(); ctx.ellipse(tx, ty, 13 * pulse, 5 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
   }
 
+  drawTelegraphs(now);
   // Y-sorted world objects
   const labels = [], bars = [], bubbles = [], sprites = [];
   for (let y = y0; y <= y1 + 2; y++) for (let x = x0; x <= x1; x++) {
@@ -1291,6 +1307,7 @@ function frame(now) {
     ctx.fillStyle = b.ally ? '#7ab0ff' : b.f > 0.5 ? '#4ade4a' : b.f > 0.25 ? '#e0c030' : '#e04040'; ctx.fillRect(bx - w / 2, by, w * b.f, h);
     ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.fillRect(bx - w / 2, by, w * b.f, Math.max(1, h / 3));
   }
+  drawGatherBar(now, toS);
   ctx.font = `${Math.round(13 * dpr)}px Pixelify, sans-serif`;
   for (const l of labels) {
     const [lx, ly] = toS(l.x, l.y);
@@ -1381,6 +1398,7 @@ function drawEntity(e, now, labels, bars, bubbles) {
     const boss = BOSSES.has(e.kind);
     if (e.kind === 'bat') shadow(ctx, x, y, 6); else shadow(ctx, x, y, boss ? 17 : e.kind === 'crab' || e.kind === 'toad' ? 10 : 11);
     statusUnder(e, x, y, now);
+    if (e.castUntil && now < e.castUntil) castingGlow(e, x, y, now, boss);
     ctx.globalAlpha = spawn;
     drawMonster(ctx, e.kind, x, y, e.dir, now, e.id, Math.max(flash, 1 - spawn));
     ctx.globalAlpha = 1;
@@ -1500,14 +1518,16 @@ function spawnEmbers(dt, x0, y0, x1, y1, cave) {
 }
 
 // ---------- HUD refresh ----------
+let MM_COLORS = null;
 function buildMinimap() {
-  const colors = {
+  const colors = MM_COLORS = {
     [T.GRASS]: '#3b7a2a', [T.FLOWERS]: '#4a8a32', [T.BUSH]: '#2f6a24', [T.DIRT]: '#9a7a52', [T.SAND]: '#cfb57c', [T.WATER]: '#2a64a0', [T.BRIDGE]: '#8a6238',
     [T.TREE]: '#1d4a1a', [T.DEAD_TREE]: '#4a3a2a', [T.ROCK]: '#6a6660', [T.CAVE_FLOOR]: '#5a5048', [T.CAVE_WALL]: '#151210', [T.TORCH]: '#ff9040',
     [T.STAIRS_DOWN]: '#c070ff', [T.STAIRS_UP]: '#c070ff', [T.WELL]: '#6a8aaa', [T.FIRE]: '#ff7020', [T.ROOF]: '#8a4c26', [T.WALL]: '#8a8278', [T.DOOR]: '#5a361a',
     [T.LANTERN]: '#ffd27a', [T.BARREL]: '#7a4e2a', [T.CRATE]: '#a07440',
     [T.SNOW]: '#dfe8f0', [T.SNOW_TREE]: '#2a5a48', [T.ICE]: '#9cc8e4', [T.SWAMP]: '#4a5630', [T.MURK]: '#2e4228', [T.REEDS]: '#5e7030',
     [T.SWAMP_TREE]: '#2a3a1e', [T.RUIN_FLOOR]: '#77736a', [T.RUIN_WALL]: '#4a463e', [T.PALM]: '#3a8a3a', [T.CHEST]: '#ffd700', [T.SIGN]: '#c4955e',
+    [T.STUMP]: '#3b6a2a', [T.RUBBLE]: '#7a766e',
   };
   mmBase = document.createElement('canvas'); mmBase.width = map.w; mmBase.height = map.h;
   const m = mmBase.getContext('2d');
@@ -1581,3 +1601,196 @@ function updateAmbience(sky, cave) {
 }
 
 requestAnimationFrame(render);
+
+// ---------- Gathering skills ----------
+function onTile(m) {
+  if (!map || m.map !== map.id) return;
+  map.tiles[m.y * map.w + m.x] = m.v;
+  if (mmBase && MM_COLORS) { const c = mmBase.getContext('2d'); c.fillStyle = MM_COLORS[m.v] || '#000'; c.fillRect(m.x, m.y, 1, 1); }
+}
+const SKILL_ICON = { woodcutting: 'log', mining: 'iron', fishing: 'trout', cooking: 'ctrout' };
+const SKILL_COLOR = { woodcutting: '#c89a60', mining: '#c8d0e0', fishing: '#6ac0ff', cooking: '#ffa040' };
+function onGatherFx(f, now, cx, cy) {
+  const v = volAt(f.x, f.y);
+  if (f.kind === 'gatherhit') {
+    const e = ents.get(f.id);
+    if (e) { e.attackAt = now; e.dir = dirTo(e, f) || e.dir; }
+    if (f.skill === 'woodcutting') {
+      particles.burst(cx, cy + 8, 10, { colors: ['#c89a60', '#8a5e36', '#e0c090'], speed: 90, up: 70, g: 300, floor: cy + 16, size: 2, life: 700 });
+      if (Math.random() < 0.5) particles.burst(cx, cy - 20, 4, { colors: ['#3d9234', '#62b048'], speed: 30, g: 60, drag: 2, size: 2, life: 1200 });
+      audio.play('chop', v);
+    } else if (f.skill === 'mining') {
+      particles.burst(cx, cy + 4, 8, { colors: ['#fff', '#ffe9a0'], shape: 'spark', speed: 200, g: 0, drag: 6, size: 1, life: 220, glow: true });
+      particles.burst(cx, cy + 6, 8, { colors: ['#8a847b', '#6a655e', '#b0a89c'], speed: 90, up: 60, g: 300, floor: cy + 16, size: 2, life: 700 });
+      audio.play('pick', v);
+    } else if (f.skill === 'fishing') {
+      particles.add({ x: cx, y: cy + 6, size: 12, life: 700, color: 'rgba(200,230,255,0.8)', shape: 'ring' });
+      particles.burst(cx, cy + 6, 8, { colors: ['#d8f0ff', '#8ac8f0'], speed: 50, up: 70, g: 260, floor: cy + 10, size: 2, life: 600 });
+      audio.play('splash', v);
+    } else {
+      particles.burst(cx, cy, 10, { colors: ['#ffb040', '#ff7020', '#ffe080'], speed: 40, up: 60, g: -40, size: 2, life: 700, glow: true });
+      particles.burst(cx, cy - 4, 4, { colors: ['rgba(200,200,200,0.6)'], shape: 'smoke', g: -30, speed: 20, size: 5, life: 1000 });
+      audio.play('sizzle', v);
+    }
+  } else if (f.kind === 'treefall') {
+    particles.burst(cx, cy - 20, 40, { colors: ['#3d9234', '#62b048', '#2a7428', '#c89a60'], speed: 120, up: 60, g: 120, drag: 1.5, size: 3, life: 1400 });
+    particles.burst(cx, cy + 12, 14, { colors: ['rgba(160,140,110,0.6)'], shape: 'smoke', g: -20, speed: 50, size: 6, life: 900 });
+    audio.play('fall', v);
+    if (dist(f.x, f.y) < 6) shake = Math.max(shake, 3);
+  } else if (f.kind === 'rockbreak') {
+    particles.burst(cx, cy + 6, 30, { colors: ['#8a847b', '#6a655e', '#b0a89c', '#56514b'], speed: 150, up: 90, g: 380, floor: cy + 16, size: 3, life: 900 });
+    particles.burst(cx, cy + 10, 12, { colors: ['rgba(150,140,130,0.6)'], shape: 'smoke', g: -20, speed: 50, size: 6, life: 900 });
+    audio.play('boom', v * 0.5);
+    if (dist(f.x, f.y) < 6) shake = Math.max(shake, 3);
+  } else if (f.kind === 'skillup') {
+    const c = SKILL_COLOR[f.skill] || '#7dff9b';
+    particles.add({ x: cx, y: cy + 12, size: 26, life: 900, color: c, shape: 'ring', glow: true });
+    for (let i = 0; i < 24; i++) particles.add({ x: cx + rnd(-12, 12), y: cy + rnd(0, 16), vy: -rnd(40, 100), g: -10, life: rnd(600, 1200), size: rnd(1, 3), color: [c, '#fff'][i % 2], glow: true });
+    floaters.push({ x: cx, y: cy - 24, text: `${(f.skill || '')[0].toUpperCase() + (f.skill || '').slice(1)} ${f.lv}!`, color: c, born: now });
+    if (f.id === myId) audio.play('levelup');
+  }
+}
+function drawGatherBar(now, toS) {
+  if (!gathering || !me || me.dead) return;
+  const t = Math.min(1, (now - gathering.start) / gathering.ms);
+  const [bx, by] = toS(me.rx * TS + 16, me.ry * TS - 22);
+  const w = 46 * zoom, h = Math.max(5, 3 * zoom), c = SKILL_COLOR[gathering.skill] || '#7dff9b';
+  ctx.fillStyle = 'rgba(0,0,0,.8)'; ctx.fillRect(bx - w / 2 - 2, by - 2, w + 4, h + 4);
+  ctx.fillStyle = c; ctx.fillRect(bx - w / 2, by, w * t, h);
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(bx - w / 2, by, w * t, Math.max(1, h / 3));
+  ctx.font = `${Math.round(11 * dpr)}px Pixelify, sans-serif`; ctx.textAlign = 'center';
+  const label = { woodcutting: 'Chopping', mining: 'Mining', fishing: 'Fishing', cooking: 'Cooking' }[gathering.skill] || '';
+  const text = gathering.skill === 'cooking' ? 'Cooking…' : `${label} ${gathering.label}…`;
+  ctx.lineWidth = 3 * dpr; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(text, bx, by - 4 * dpr);
+  ctx.fillStyle = c; ctx.fillText(text, bx, by - 4 * dpr);
+}
+function renderSkills() {
+  const box = $('skills'); if (!box || !char?.skills) return;
+  box.innerHTML = '';
+  const DESC = { woodcutting: 'Chop trees for logs. Rarer woods grow in harsher lands.', mining: 'Mine ore from rocks. Gems hide in deep veins.', fishing: 'Fish in rivers, lakes and the sea.', cooking: 'Cook raw fish at a campfire for strong healing food.' };
+  for (const k of ['woodcutting', 'mining', 'fishing', 'cooking']) {
+    const s = char.skills[k] || { lv: 1, cur: 0, next: 1 };
+    const el = document.createElement('div'); el.className = 'skill';
+    el.appendChild(iconCanvas(SKILL_ICON[k]));
+    const pct = s.next ? Math.min(100, (s.cur / s.next) * 100) : 100;
+    const body = document.createElement('div'); body.className = 'sk-body';
+    body.innerHTML = `<div class="sk-name"><span>${k[0].toUpperCase() + k.slice(1)}</span><b>Lv ${s.lv}</b></div><div class="sk-desc">${DESC[k]}</div>
+      <div class="sk-bar"><i style="width:${pct}%"></i></div><div class="sk-xp">${s.next ? `${s.cur} / ${s.next} xp` : 'Mastered'}</div>`;
+    el.appendChild(body); box.appendChild(el);
+  }
+}
+
+// ---------- Monster spell telegraphs ----------
+function onTelegraph(f, now) {
+  telegraphs.push({ tiles: f.tiles, color: f.color || '#ff4040', born: now, ms: f.ms, boss: f.boss, shape: f.shape });
+  const e = ents.get(f.id);
+  if (e) {
+    e.castUntil = now + f.ms; e.castColor = f.color || '#ff4040';
+    floaters.push({ x: e.rx * TS + 16, y: e.ry * TS - (f.boss ? 40 : 16), text: f.name, color: f.boss ? '#ff9cf0' : '#ffb0a0', born: now, crit: f.boss, small: !f.boss });
+  }
+  const mine = me && f.tiles.some(([x, y]) => x === me.x && y === me.y);
+  if (f.boss || mine) audio.play('warn', e ? Math.max(0.3, volAt(e.x, e.y)) : 0.5);
+}
+function drawTelegraphs(now) {
+  telegraphs = telegraphs.filter((g) => now - g.born < g.ms + 60);
+  for (const g of telegraphs) {
+    const t = Math.min(1, (now - g.born) / g.ms), pulse = 0.5 + 0.5 * Math.sin(now / 70);
+    for (const [x, y] of g.tiles) {
+      const px0 = x * TS, py0 = y * TS;
+      ctx.fillStyle = `rgba(190,20,20,${0.16 + 0.08 * pulse})`; ctx.fillRect(px0 + 1, py0 + 1, TS - 2, TS - 2);
+      const s = (TS - 4) * t;
+      ctx.fillStyle = hexA(g.color, 0.3 + 0.25 * t); ctx.fillRect(px0 + 16 - s / 2, py0 + 16 - s / 2, s, s);
+      ctx.strokeStyle = 'rgba(40,0,0,.55)'; ctx.lineWidth = 3; ctx.strokeRect(px0 + 2, py0 + 2, TS - 4, TS - 4);
+      ctx.strokeStyle = pulse > 0.5 ? hexA(g.color, 0.95) : 'rgba(255,60,50,.9)'; ctx.lineWidth = 1.5; ctx.strokeRect(px0 + 2, py0 + 2, TS - 4, TS - 4);
+    }
+    if (t > 0.75 && Math.random() < 0.3) { const [x, y] = g.tiles[Math.floor(Math.random() * g.tiles.length)] || [0, 0]; particles.add({ x: x * TS + rnd(4, 28), y: y * TS + rnd(4, 28), vy: -rnd(20, 50), life: 500, size: 2, color: g.color, glow: true }); }
+  }
+}
+function onBlast(f, now) {
+  const c = f.color || '#ff4040';
+  let hitMe = false;
+  for (const [x, y] of f.tiles) {
+    const cx = x * TS + 16, cy = y * TS + 16;
+    particles.burst(cx, cy, 6, { colors: [c, '#fff'], speed: 110, up: 70, g: 240, size: 2, life: 600, glow: true });
+    if (Math.random() < 0.5) particles.add({ x: cx, y: cy + 8, size: 14, life: 350, color: c, shape: 'ring', glow: true });
+    if (me && x === me.x && y === me.y) hitMe = true;
+  }
+  const many = f.tiles.length > 6;
+  if (many) particles.burst(f.x * TS + 16, f.y * TS + 16, 12, { colors: ['rgba(120,110,100,0.6)'], shape: 'smoke', g: -20, speed: 60, size: 6, life: 900 });
+  audio.play('boom', Math.max(0.25, volAt(f.x, f.y)) * (many ? 1 : 0.6));
+  if (hitMe) { shake = Math.max(shake, 9); hurtFlash = 1; }
+  else if (me && dist(f.x, f.y) < 10) shake = Math.max(shake, many ? 4 : 2);
+}
+function castingGlow(e, x, y, now, boss) {
+  const c = e.castColor || '#ff4040', a = 0.35 + 0.2 * Math.sin(now / 60), r = boss ? 26 : 16;
+  ctx.globalCompositeOperation = 'lighter';
+  const g = ctx.createRadialGradient(x + 16, y + 20, 2, x + 16, y + 20, r);
+  g.addColorStop(0, hexA(c, a)); g.addColorStop(1, hexA(c, 0));
+  ctx.fillStyle = g; ctx.fillRect(x + 16 - r, y + 20 - r, r * 2, r * 2);
+  ctx.globalCompositeOperation = 'source-over';
+  if (Math.random() < 0.4) particles.add({ x: x + 16 + rnd(-r / 2, r / 2), y: y + 26, vy: -rnd(30, 70), life: 500, size: 2, color: c, glow: true });
+}
+
+// ---------- Player trade ----------
+function showTradeInvite(m) {
+  ptInvite = m;
+  $('pti-text').innerHTML = `<b>${esc(m.name)}</b> wants to trade with you.`;
+  $('pt-invite').classList.remove('hidden');
+  audio.play('talk');
+  clearTimeout(showTradeInvite.timer);
+  showTradeInvite.timer = setTimeout(() => $('pt-invite').classList.add('hidden'), 30000);
+}
+$('pti-yes').onclick = () => { send({ t: 'ptrade', action: 'accept' }); $('pt-invite').classList.add('hidden'); audio.play('ui'); };
+$('pti-no').onclick = () => { send({ t: 'ptrade', action: 'decline' }); $('pt-invite').classList.add('hidden'); audio.play('ui'); };
+function onPTrade(m) {
+  if (m.closed) {
+    ptrade = null; $('ptrade').classList.add('hidden');
+    if (m.done) audio.play('coin');
+    if (char) renderInventory();
+    return;
+  }
+  const first = !ptrade;
+  ptrade = m;
+  $('pt-invite').classList.add('hidden');
+  $('ptrade').classList.remove('hidden');
+  if (first) { openWin('inventory'); audio.play('ui'); }
+  renderPTrade();
+  if (char) renderInventory();
+}
+function renderPTrade() {
+  if (!ptrade) return;
+  $('pt-name').textContent = ptrade.name;
+  $('pt-theirs-h').textContent = `${ptrade.name}'s offer`;
+  for (const [side, data] of [['pt-mine', ptrade.mine], ['pt-theirs', ptrade.theirs]]) {
+    const root = $(side), grid = root.querySelector('.pt-grid');
+    grid.innerHTML = '';
+    for (const o of data.items) {
+      const el = itemSlot(o.item, 'islot');
+      el.onmouseenter = (e) => showTip(e, itemTip(o.item, { compare: !!o.item.b }));
+      el.onmouseleave = hideTip;
+      if (side === 'pt-mine') el.onclick = () => { hideTip(); send({ t: 'ptrade', action: 'offer', slot: o.slot }); };
+      grid.appendChild(el);
+    }
+    root.classList.toggle('ready', !!data.ready);
+    root.querySelector('.pt-ready').textContent = data.ready ? '✔ Ready' : 'Not ready';
+  }
+  if (document.activeElement !== $('pt-gold')) $('pt-gold').value = ptrade.mine.gold;
+  $('pt-tgold').textContent = ptrade.theirs.gold;
+  $('pt-ready').textContent = ptrade.mine.ready ? 'Waiting…' : 'Ready';
+}
+$('pt-gold').onkeydown = (e) => e.stopPropagation();
+$('pt-gold').onchange = () => send({ t: 'ptrade', action: 'gold', amount: Math.max(0, Math.floor(Number($('pt-gold').value) || 0)) });
+$('pt-ready').onclick = () => { send({ t: 'ptrade', action: 'ready' }); audio.play('ui'); };
+$('pt-cancel').onclick = $('pt-x').onclick = () => { send({ t: 'ptrade', action: 'cancel' }); audio.play('ui'); };
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (!myId || !map) return;
+  const wx = (e.clientX * dpr) / zoom / TS + camX, wy = (e.clientY * dpr) / zoom / TS + camY;
+  let best = null, bd = 1.2;
+  for (const en of ents.values()) {
+    if (en.type !== 'player' || en.id === myId || en.dead) continue;
+    const d = Math.hypot(en.rx + 0.5 - wx, en.ry + 0.4 - wy);
+    if (d < bd) { bd = d; best = en; }
+  }
+  if (best) { send({ t: 'ptrade', action: 'request', id: best.id }); audio.play('ui'); }
+});

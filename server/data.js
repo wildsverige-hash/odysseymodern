@@ -25,6 +25,38 @@ export const MONSTERS = {
   minion:     { name: 'Risen Skeleton', level: 1,  hp: 60,   atk: 0,  def: 4,  xp: 0,    gold: [0, 0],     moveEvery: 3, aggro: 6, respawn: 0 },
 };
 
+// Monster spells. Each is telegraphed on the ground before it lands, so you can step out of it.
+// kind: slam (around the caster), target (on the target's tile, r = radius), line (len x width toward the target),
+// rain (count spots around the target), summon (adds). power is a multiple of atk. delay is the warning time in ms.
+const SPELLS = {
+  bandit: [{ id: 'knives', name: 'Knife Throw', kind: 'target', r: 0, range: 5, delay: 750, power: 1.3, cd: 7, color: '#e8e8f0' }],
+  skeleton: [{ id: 'bonetoss', name: 'Bone Toss', kind: 'target', r: 0, range: 5, delay: 800, power: 1.2, cd: 8, color: '#f0ead8' }],
+  crab: [{ id: 'pinch', name: 'Crushing Pinch', kind: 'slam', r: 1, range: 1, delay: 900, power: 1.5, cd: 10, color: '#ff8060' }],
+  toad: [{ id: 'spit', name: 'Acid Spit', kind: 'target', r: 0, range: 5, delay: 850, power: 0.8, dot: { kind: 'poison', power: 0.25, ticks: 4 }, cd: 7, color: '#9aff40' }],
+  zombie: [{ id: 'graveslam', name: 'Grave Slam', kind: 'slam', r: 1, range: 1, delay: 950, power: 1.4, stun: 1, cd: 9, color: '#8aff9a' }],
+  icewolf: [{ id: 'frostbreath', name: 'Frost Breath', kind: 'line', len: 3, width: 1, range: 3, delay: 800, power: 1.2, slow: 3, cd: 8, color: '#9ae0ff' }],
+  yeti: [{ id: 'pound', name: 'Ground Pound', kind: 'slam', r: 1, range: 1, delay: 1000, power: 1.6, stun: 1.5, cd: 9, color: '#c8e8ff' }],
+  boneking: [
+    { id: 'bonestorm', name: 'Bone Storm', kind: 'slam', r: 2, range: 2, delay: 1200, power: 1.6, cd: 10, color: '#ff3060' },
+    { id: 'bonespears', name: 'Bone Spears', kind: 'line', len: 6, width: 1, range: 6, delay: 900, power: 1.8, cd: 7, color: '#f0ead8' },
+    { id: 'gravefire', name: 'Grave Fire', kind: 'rain', count: 7, r: 0, range: 7, delay: 1100, power: 1.3, cd: 11, color: '#c040ff' },
+    { id: 'raisedead', name: 'Raise the Dead', kind: 'summon', summon: 'skeleton', count: 2, range: 8, delay: 1000, cd: 25, color: '#c8ffb0' },
+  ],
+  drowned: [
+    { id: 'tidalwave', name: 'Tidal Wave', kind: 'line', len: 7, width: 3, range: 7, delay: 1200, power: 1.8, slow: 3, cd: 9, color: '#40c0ff' },
+    { id: 'whirlpool', name: 'Whirlpool', kind: 'target', r: 1, range: 7, delay: 1200, power: 1.6, slow: 2, cd: 8, color: '#40ffd0' },
+    { id: 'deeprain', name: 'Rain of the Deep', kind: 'rain', count: 9, r: 0, range: 8, delay: 1150, power: 1.3, cd: 12, color: '#3a8aff' },
+    { id: 'calldeep', name: 'Call of the Deep', kind: 'summon', summon: 'zombie', count: 2, range: 9, delay: 1000, cd: 30, color: '#8aff9a' },
+  ],
+  frostjaw: [
+    { id: 'avalanche', name: 'Avalanche', kind: 'rain', count: 11, r: 0, range: 8, delay: 1300, power: 1.6, cd: 10, color: '#e0f4ff' },
+    { id: 'glacialslam', name: 'Glacial Slam', kind: 'slam', r: 2, range: 2, delay: 1300, power: 2.0, stun: 2, cd: 12, color: '#9ae0ff' },
+    { id: 'blizzard', name: 'Blizzard Breath', kind: 'line', len: 5, width: 3, range: 5, delay: 1100, power: 1.5, slow: 4, cd: 8, color: '#c8f0ff' },
+    { id: 'packcall', name: 'Call the Pack', kind: 'summon', summon: 'icewolf', count: 2, range: 9, delay: 1000, cd: 35, color: '#9ae0ff' },
+  ],
+};
+for (const [k, list] of Object.entries(SPELLS)) MONSTERS[k].spells = list;
+
 // Shop stock: goods by key, or equipment as "<type>:<tier>" (sold as common items)
 const gear = (tiers, types = ['sword', 'axe', 'mace', 'dagger', 'staff', 'scythe', 'shield', 'orb', 'tome', 'parry', 'helm', 'hood', 'hat', 'plate', 'leather', 'cloth']) =>
   tiers.flatMap((t) => types.map((ty) => `${ty}:${t}`));

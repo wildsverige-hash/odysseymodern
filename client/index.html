@@ -58,7 +58,7 @@
   </div>
 
   <div id="title-card"><div class="big"></div><div class="small"></div></div>
-  <div id="keys-hint">WASD move · Space attack · 1–6 spells · Tab target · Q/R potions · E talk · B C T P windows · Enter chat</div>
+  <div id="keys-hint">WASD move · Space attack · 1–6 spells · Tab target · Q/R potions · E talk · K skills · B C T P windows · Enter chat</div>
 
   <div id="charwin" class="panel hidden">
     <div class="panel-head">
@@ -67,6 +67,7 @@
         <span class="tab" data-tab="stats">Character</span>
         <span class="tab" data-tab="talents">Talents</span>
         <span class="tab" data-tab="spells">Spellbook</span>
+        <span class="tab" data-tab="skills">Skills</span>
       </div>
       <button class="close" data-close="charwin">✕</button>
     </div>
@@ -99,6 +100,24 @@
       <div id="tal-trees"></div>
     </div>
     <div class="tabpage" id="tab-spells"><div id="spellbook"></div></div>
+    <div class="tabpage" id="tab-skills"><div id="skills"></div>
+      <div class="hint">Face a tree, rock or water and press E to gather. Cook raw fish at a campfire. Gathering stops when you move.</div></div>
+  </div>
+
+  <div id="ptrade" class="panel hidden">
+    <div class="panel-head"><span>Trade with <b id="pt-name"></b></span><button class="close" id="pt-x">✕</button></div>
+    <div class="pt-cols">
+      <div class="pt-side" id="pt-mine"><h4>Your offer</h4><div class="pt-grid"></div>
+        <div class="pt-gold"><span class="coin"></span><input id="pt-gold" type="number" min="0" value="0"></div><div class="pt-ready"></div></div>
+      <div class="pt-side" id="pt-theirs"><h4 id="pt-theirs-h">Their offer</h4><div class="pt-grid"></div>
+        <div class="pt-gold"><span class="coin"></span><b id="pt-tgold">0</b></div><div class="pt-ready"></div></div>
+    </div>
+    <div class="hint">Click items in your bag to add or remove them. Changing the offer resets Ready.</div>
+    <div class="pt-buttons"><button id="pt-ready" class="primary">Ready</button><button id="pt-cancel">Cancel</button></div>
+  </div>
+  <div id="pt-invite" class="panel hidden">
+    <div id="pti-text"></div>
+    <div class="pt-buttons"><button id="pti-yes" class="primary">Accept</button><button id="pti-no">Decline</button></div>
   </div>
 
   <div id="tooltip" class="hidden"></div>

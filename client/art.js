@@ -6,7 +6,7 @@ export const T = {
   WELL: 14, FIRE: 15, ROOF: 16, DOOR: 17, DEAD_TREE: 18, BUSH: 19,
   LANTERN: 20, BARREL: 21, CRATE: 22, TORCH: 23,
   SNOW: 24, SNOW_TREE: 25, ICE: 26, SWAMP: 27, MURK: 28, REEDS: 29, SWAMP_TREE: 30,
-  RUIN_FLOOR: 31, RUIN_WALL: 32, PALM: 33, CHEST: 34, SIGN: 35,
+  RUIN_FLOOR: 31, RUIN_WALL: 32, PALM: 33, CHEST: 34, SIGN: 35, STUMP: 36, RUBBLE: 37,
 };
 const OUTLINE = '#120d08';
 
@@ -231,7 +231,7 @@ function groundUnder(getTile, x, y) {
   return T.GRASS;
 }
 // Trees, rocks and bushes take the ground of the biome they stand in
-const NATURE = new Set([T.DEAD_TREE, T.ROCK, T.BUSH, T.TREE, T.FIRE]);
+const NATURE = new Set([T.DEAD_TREE, T.ROCK, T.BUSH, T.TREE, T.FIRE, T.STUMP, T.RUBBLE]);
 function natureGround(getTile, x, y) {
   let snowN = 0, swampN = 0, sandN = 0;
   for (const [dx, dy] of [[0, 1], [-1, 0], [1, 0], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
@@ -434,6 +434,33 @@ function tallCache(key, w, h, fn) {
   return c;
 }
 
+// Felled tree and mined-out rock (they regrow / refill on the server)
+function stumpImage(v) {
+  return tallCache('stump' + v, 32, 32, (ctx) => {
+    ellipse(ctx, 'rgba(0,0,0,.3)', 16, 26, 13, 4);
+    // roots
+    for (const [rx, ry, w] of [[5, 23, 6], [22, 23, 6], [10, 26, 4], [18, 26, 5]]) { px(ctx, OUTLINE, rx - 1, ry - 1, w + 2, 4); px(ctx, '#5a3a20', rx, ry, w, 2); }
+    px(ctx, OUTLINE, 8, 13, 16, 14); px(ctx, '#6a4426', 9, 14, 14, 12); px(ctx, '#4a2e18', 18, 14, 5, 12); px(ctx, '#8a5e36', 10, 16, 1, 8);
+    ellipse(ctx, OUTLINE, 16, 13, 9, 4.5); ellipse(ctx, '#c89a60', 16, 13, 8, 3.5);
+    ctx.strokeStyle = '#9a6e40'; ctx.lineWidth = 1;
+    for (const r of [5.5, 3]) { ctx.beginPath(); ctx.ellipse(16, 13, r, r * 0.45, 0, 0, Math.PI * 2); ctx.stroke(); }
+    px(ctx, '#7a4e2a', 15, 12, 2, 1);
+    if (v === 1) { px(ctx, '#3f8a30', 6, 20, 2, 3); px(ctx, '#62b048', 5, 19, 2, 1); }
+    if (v === 2) { circle(ctx, '#d8c8a8', 24, 22, 2); px(ctx, '#a03028', 23, 20, 3, 2); }
+  });
+}
+function rubbleImage(v) {
+  return tallCache('rubble' + v, 32, 32, (ctx) => {
+    ellipse(ctx, 'rgba(0,0,0,.25)', 16, 26, 13, 4);
+    const stones = [[8, 22, 5], [17, 24, 6], [24, 21, 4], [13, 18, 4], [21, 17, 3]];
+    for (let i = 0; i < stones.length - (v === 2 ? 1 : 0); i++) {
+      const [x, y, r] = stones[i];
+      circle(ctx, OUTLINE, x, y, r + 1); circle(ctx, '#6a655e', x, y, r); circle(ctx, '#8a847b', x - r * 0.3, y - r * 0.3, r * 0.5);
+    }
+    for (let i = 0; i < 8; i++) px(ctx, '#57524c', 6 + hash(i, v, 90) * 20, 19 + hash(v, i, 91) * 8, 1, 1);
+  });
+}
+
 export function drawTallProp(ctx, t, x, y, sx, sy, time) {
   const v = Math.floor(hash(x, y, 7) * 6);
   if (t === T.TREE || t === T.DEAD_TREE) {
@@ -466,6 +493,10 @@ export function drawTallProp(ctx, t, x, y, sx, sy, time) {
     if (on) px(ctx, '#fff6d0', sx + 15, sy - 22, 2, 3);
   } else if (t === T.BARREL || t === T.CRATE) {
     ctx.drawImage(t === T.BARREL ? barrelImage() : crateImage(), sx, sy);
+  } else if (t === T.STUMP) {
+    ctx.drawImage(stumpImage(v % 3), sx, sy);
+  } else if (t === T.RUBBLE) {
+    ctx.drawImage(rubbleImage(v % 3), sx, sy);
   } else if (t === T.BUSH || t === T.ROCK || t === T.WELL || t === T.FIRE) {
     ctx.drawImage(propImage(t, v), sx, sy);
     if (t === T.FIRE) drawFlame(ctx, sx, sy, time, x);
@@ -1288,6 +1319,48 @@ function gearIconRaw(ctx, type, tier, x, y) {
       px(ctx, gem, x + 13, y + 7, 6, 6); px(ctx, '#fff', x + 14, y + 8, 2, 2); break;
   }
 }
+// Gathered resources
+function logIcon(bark, core) {
+  return (ctx, x, y) => {
+    ctx.save(); ctx.translate(x + 16, y + 17); ctx.rotate(-0.45);
+    px(ctx, bark, -12, -5, 22, 10); px(ctx, shade(bark, 0.7), -12, 2, 22, 3); px(ctx, shade(bark, 1.3), -10, -4, 16, 1);
+    ellipse(ctx, shade(bark, 0.8), 10, 0, 4, 5.5); ellipse(ctx, core, 10, 0, 3, 4.5); ellipse(ctx, shade(core, 0.75), 10, 0, 1.5, 2.2);
+    px(ctx, shade(bark, 0.6), -6, -2, 4, 1); px(ctx, shade(bark, 0.6), 0, 1, 5, 1);
+    ctx.restore();
+  };
+}
+function oreIcon(speck) {
+  return (ctx, x, y) => {
+    ctx.fillStyle = '#5e5a55'; ctx.beginPath(); ctx.moveTo(x + 5, y + 25); ctx.lineTo(x + 7, y + 11); ctx.lineTo(x + 15, y + 6); ctx.lineTo(x + 25, y + 9); ctx.lineTo(x + 28, y + 21); ctx.lineTo(x + 22, y + 27); ctx.fill();
+    ctx.fillStyle = '#7d776f'; ctx.beginPath(); ctx.moveTo(x + 8, y + 12); ctx.lineTo(x + 15, y + 7); ctx.lineTo(x + 24, y + 10); ctx.lineTo(x + 17, y + 16); ctx.fill();
+    for (const [sx, sy, w] of [[11, 14, 3], [18, 18, 4], [13, 21, 2], [22, 13, 2], [9, 19, 2]]) { px(ctx, shade(speck, 0.6), x + sx, y + sy + 1, w, 2); px(ctx, speck, x + sx, y + sy, w, 2); }
+    px(ctx, '#fff', x + 18, y + 18, 1, 1);
+  };
+}
+function fishIcon(body, belly, cooked) {
+  return (ctx, x, y) => {
+    if (cooked) { ellipse(ctx, '#d8d0c0', x + 16, y + 22, 14, 5); ellipse(ctx, '#f0ead8', x + 16, y + 21, 13, 4); }
+    const yy = cooked ? y - 2 : y;
+    ctx.fillStyle = body; ctx.beginPath(); ctx.moveTo(x + 3, yy + 11); ctx.lineTo(x + 8, yy + 17); ctx.lineTo(x + 3, yy + 23); ctx.fill();
+    ellipse(ctx, body, x + 17, yy + 17, 11, 6); ellipse(ctx, belly, x + 18, yy + 19, 9, 3);
+    px(ctx, shade(body, 0.7), x + 14, yy + 11, 6, 2);
+    if (cooked) for (const gx of [12, 17, 22]) px(ctx, '#3a2010', x + gx, yy + 13, 1, 8);
+    circle(ctx, '#fff', x + 24, yy + 15, 1.6); px(ctx, '#000', x + 24, yy + 15, 1, 1);
+  };
+}
+const GOOD_ART = {
+  log: logIcon('#7a5030', '#e0b878'), oldlog: logIcon('#5a4a3a', '#b8a080'), palmlog: logIcon('#9a7448', '#f0d8a0'),
+  boglog: logIcon('#3a4228', '#a8a070'), frostlog: logIcon('#4a5a6a', '#d8ecff'),
+  copper: oreIcon('#e07838'), iron: oreIcon('#c8b0a0'), silver: oreIcon('#e8eef8'), goldore: oreIcon('#ffd040'), mithril: oreIcon('#60e0ff'),
+  gem: (ctx, x, y) => {
+    ctx.fillStyle = '#c02060'; ctx.beginPath(); ctx.moveTo(x + 16, y + 4); ctx.lineTo(x + 27, y + 13); ctx.lineTo(x + 16, y + 28); ctx.lineTo(x + 5, y + 13); ctx.fill();
+    ctx.fillStyle = '#ff5090'; ctx.beginPath(); ctx.moveTo(x + 16, y + 4); ctx.lineTo(x + 22, y + 13); ctx.lineTo(x + 16, y + 26); ctx.lineTo(x + 10, y + 13); ctx.fill();
+    px(ctx, '#ffd0e0', x + 8, y + 12, 16, 2); px(ctx, '#fff', x + 13, y + 8, 2, 3);
+  },
+  trout: fishIcon('#7a8a5a', '#e0d0a8'), mackerel: fishIcon('#3a6a9a', '#d8e4f0'), eel: fishIcon('#3a4a2a', '#8a9a60'), icefish: fishIcon('#8ac8f0', '#f0faff'),
+  ctrout: fishIcon('#a8702a', '#e8b060', true), cmackerel: fishIcon('#8a5a2a', '#d8a050', true), ceel: fishIcon('#6a4a20', '#b88a40', true), cicefish: fishIcon('#c08a40', '#f0c880', true),
+  burnt: fishIcon('#2a2420', '#3a3430', true),
+};
 // kind: goods key, 'gold', or { b, r } equipment
 export function drawIcon(ctx, item, x = 0, y = 0) {
   outlined(ctx, x, y, (c, ox, oy) => {
@@ -1295,6 +1368,7 @@ export function drawIcon(ctx, item, x = 0, y = 0) {
     if (typeof item === 'string') {
       if (item === 'gold') return itemRaw(c, 'gold', ox, oy);
       if (item === 'elixir') return itemRaw(c, 'elixir', ox, oy);
+      if (GOOD_ART[item]) return GOOD_ART[item](c, ox, oy);
       return bottle(c, ox, oy, GOOD_COLOR[item] || '#e04848', item === 'bigpotion' || item === 'bigmana');
     }
     const b = parseB(item.b);

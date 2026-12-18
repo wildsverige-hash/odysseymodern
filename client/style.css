@@ -272,3 +272,32 @@ body.desktop input { user-select: text; }
 #looks canvas { width: 44px; height: 44px; }
 #hud.shopping #charwin { left: 24px; transform: translateY(-52%); }
 #hud.shopping #shop { right: 24px; z-index: 5; }
+
+/* ---------- phase 2: skills & player trade ---------- */
+#skills { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; min-width: 460px; margin-bottom: 8px; }
+.skill { display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid #3c2f20; border-radius: 5px; background: rgba(0,0,0,.25); }
+.skill canvas { width: 40px; height: 40px; image-rendering: pixelated; border: 1px solid #3c2f20; border-radius: 4px; background: #15100b; }
+.skill .sk-body { flex: 1; }
+.skill .sk-name { color: var(--gold); font-size: 17px; display: flex; justify-content: space-between; }
+.skill .sk-desc { color: var(--dim); font-size: 13px; margin: 2px 0 4px; }
+.skill .sk-bar { height: 8px; background: #000; border: 1px solid #3c2f20; border-radius: 3px; overflow: hidden; }
+.skill .sk-bar i { display: block; height: 100%; background: linear-gradient(#8aff9a, #3aa04a); }
+.skill .sk-xp { font-size: 12px; color: var(--dim); text-align: right; }
+#ptrade { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 440px; z-index: 6; }
+.pt-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pt-side { border: 1px solid #3c2f20; border-radius: 5px; padding: 8px; background: rgba(0,0,0,.25); }
+.pt-side h4 { margin: 0 0 6px; color: var(--gold); font-weight: normal; }
+.pt-side.ready { border-color: #4ade4a; box-shadow: 0 0 8px rgba(74,222,74,.4) inset; }
+.pt-grid { display: grid; grid-template-columns: repeat(4, 44px); gap: 4px; min-height: 128px; align-content: start; }
+.pt-grid .islot { width: 40px; height: 40px; } .pt-grid .islot canvas { width: 32px; height: 32px; }
+.pt-gold { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.pt-gold input { width: 90px; background: #15100b; color: var(--ink); border: 1px solid #3c2f20; border-radius: 3px; padding: 2px 4px; }
+.pt-ready { font-size: 13px; color: var(--dim); margin-top: 4px; min-height: 16px; }
+.pt-side.ready .pt-ready { color: #4ade4a; }
+.pt-buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+.pt-buttons button { padding: 6px 14px; }
+#pt-invite { left: 50%; top: 22%; transform: translateX(-50%); z-index: 7; text-align: center; }
+#pti-text { font-size: 17px; margin-bottom: 4px; }
+.islot.offered { outline: 2px solid #ffd24a; outline-offset: -2px; opacity: .55; }
+#hud.trading #charwin { left: 24px; transform: translateY(-52%); }
+#hud.trading #ptrade { left: auto; right: 24px; transform: translateY(-50%); }

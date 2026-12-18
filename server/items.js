@@ -51,6 +51,29 @@ export const GOODS = {
   elixir:    { name: 'Troll Elixir', heal: 320, price: 140, desc: 'Restores 320 health.' },
   manapot:   { name: 'Mana Potion', mana: 40, price: 15, desc: 'Restores 40 mana.' },
   bigmana:   { name: 'Greater Mana Potion', mana: 120, price: 55, desc: 'Restores 120 mana.' },
+  // Woodcutting
+  log:       { name: 'Oak Log', price: 6, desc: 'Sturdy oak. Merchants buy it.', mat: 'wood' },
+  oldlog:    { name: 'Old Log', price: 14, desc: 'Dry, ancient wood from a dead tree.', mat: 'wood' },
+  palmlog:   { name: 'Palm Log', price: 24, desc: 'Light and springy wood from the coast.', mat: 'wood' },
+  boglog:    { name: 'Bog Log', price: 34, desc: 'Dark wood soaked in swamp water.', mat: 'wood' },
+  frostlog:  { name: 'Frostpine Log', price: 56, desc: 'Ice-hard wood from the glacier pines.', mat: 'wood' },
+  // Mining
+  copper:    { name: 'Copper Ore', price: 6, desc: 'A lump of copper ore.', mat: 'ore' },
+  iron:      { name: 'Iron Ore', price: 16, desc: 'Heavy iron ore.', mat: 'ore' },
+  silver:    { name: 'Silver Ore', price: 30, desc: 'Gleaming silver ore.', mat: 'ore' },
+  goldore:   { name: 'Gold Ore', price: 48, desc: 'Gold! Merchants pay well for this.', mat: 'ore' },
+  mithril:   { name: 'Mithril Ore', price: 76, desc: 'Rare, feather-light mithril.', mat: 'ore' },
+  gem:       { name: 'Uncut Gem', price: 140, desc: 'A rough gemstone found while mining.', mat: 'gem' },
+  // Fishing (raw) and cooking
+  trout:     { name: 'Raw Trout', price: 6, desc: 'Cook it at a campfire.', mat: 'fish' },
+  mackerel:  { name: 'Raw Mackerel', price: 14, desc: 'Cook it at a campfire.', mat: 'fish' },
+  eel:       { name: 'Raw Eel', price: 26, desc: 'Cook it at a campfire.', mat: 'fish' },
+  icefish:   { name: 'Raw Icefish', price: 42, desc: 'Cook it at a campfire.', mat: 'fish' },
+  ctrout:    { name: 'Cooked Trout', heal: 70, price: 14, desc: 'Restores 70 health.', mat: 'food' },
+  cmackerel: { name: 'Cooked Mackerel', heal: 140, price: 30, desc: 'Restores 140 health.', mat: 'food' },
+  ceel:      { name: 'Cooked Eel', heal: 230, price: 52, desc: 'Restores 230 health.', mat: 'food' },
+  cicefish:  { name: 'Cooked Icefish', heal: 360, price: 84, desc: 'Restores 360 health.', mat: 'food' },
+  burnt:     { name: 'Burnt Fish', price: 2, desc: 'Charcoal with fins.', mat: 'food' },
 };
 
 // ---------- base stats ----------
@@ -224,7 +247,7 @@ export function describe(item) {
   if (!item) return null;
   if (!isEquip(item)) {
     const g = GOODS[item.k];
-    return { k: item.k, n: item.n, name: g?.name || item.k, desc: g?.desc, value: Math.floor((g?.price || 2) / 2) };
+    return { k: item.k, n: item.n, name: g?.name || item.k, desc: g?.desc, mat: g?.mat, value: Math.floor((g?.price || 2) / 2) };
   }
   const info = itemInfo(item);
   const classes = Object.entries(CLASSES).filter(([c]) => canEquip(c, item)).map(([, C]) => C.name);

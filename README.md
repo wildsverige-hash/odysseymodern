@@ -46,17 +46,19 @@ Players choose **Join online server** and enter the address. Put the server behi
 | 1–6 | Cast your class spells |
 | Tab / click a monster | Select a target (ranged spells use it) |
 | Q / R | Drink a healing / mana potion |
-| E | Talk to an NPC, accept or hand in a quest, open a chest, read a sign |
+| E | Talk to an NPC, accept or hand in a quest, open a chest, read a sign, gather (tree, rock, water, campfire) |
+| Right-click a player | Ask to trade |
 | B / I | Inventory and equipment |
 | C | Character sheet: stats, kills, deaths, repair |
 | T | Talents |
 | P | Spellbook |
+| K | Skills (woodcutting, mining, fishing, cooking) |
 | Esc | Close window / menu (volume, fullscreen, quit) |
 | Enter | Chat |
 
 In the bag: click to use or equip, right-click to sell while a shop is open, shift-click to drop, drag to rearrange. Click an equipped item to take it off.
 
-Chat is global by default. Commands: `/s <text>` (say, nearby only), `/w <name> <text>` (whisper), `/who`, `/help`.
+Chat is global by default. Commands: `/s <text>` (say, nearby only), `/w <name> <text>` (whisper), `/who`, `/trade <name>`, `/skills`, `/help`.
 
 ## Classes
 
@@ -82,6 +84,19 @@ Pick one of six classes when you create a character. Each has its own spells, re
 - 12 legendary items with unique effects, dropped very rarely by bosses (and extremely rarely by elite monsters). Legendary drops are announced to the whole server.
 - Epic and legendary drops shine with a pillar of light. Tooltips compare an item with what you wear.
 - Gear loses durability when you fight and die. Broken gear gives no stats. Repair at the smith or from the character sheet.
+
+## Skills and trading
+
+- **Woodcutting, Mining, Fishing and Cooking** each level from 1 to 50. Face a tree, rock or water and press E; a progress bar shows each attempt. Moving stops you.
+- Better resources need higher levels: oak, old, palm, bog and frost logs; copper, iron, silver, gold and mithril ore (plus rare gems); trout, mackerel, eel and icefish. The kind depends on the region.
+- Felled trees leave a stump and grow back after 2 minutes. Mined-out rocks turn to rubble and refill after 2 minutes.
+- Cook raw fish at a campfire. Cooked fish heals a lot (Q eats it when you are out of potions), but low skill can burn it.
+- Sell logs, ore, gems and fish to any merchant.
+- **Player trade**: right-click a player or type `/trade <name>`. Both sides put in items and gold, then both press Ready. Changing the offer resets Ready.
+
+## Monster spells
+
+Many monsters, and every boss, cast spells. Before a spell lands, its area glows red on the ground and the spell name shows above the caster. Step out of the area before it fills up to dodge it. Spells can stun, slow or poison. Bosses cast more often, summon helpers and become enraged below 35% health.
 
 ## Content
 

@@ -96,6 +96,25 @@ class GameAudio {
       case 'hit':
         this.tone(170, 0.12, { vol: 0.5 * v, slide: 55, verb: cave });
         this.hiss(0.05, { vol: 0.3 * v, type: 'highpass', f: 1800 }); break;
+      case 'chop':
+        this.tone(140, 0.09, { type: 'triangle', vol: 0.45 * v, slide: 90, verb: cave });
+        this.hiss(0.07, { vol: 0.3 * v, f: 900, q: 2 }); break;
+      case 'pick':
+        this.tone(1900, 0.12, { type: 'square', vol: 0.06 * v, slide: 1500, verb: 0.3 });
+        this.tone(2600, 0.2, { type: 'triangle', vol: 0.1 * v, verb: 0.4 });
+        this.hiss(0.04, { vol: 0.25 * v, type: 'highpass', f: 3000 }); break;
+      case 'splash':
+        this.hiss(0.35, { vol: 0.25 * v, f: 1200, f2: 400, q: 0.8 }); break;
+      case 'sizzle':
+        this.hiss(0.5, { vol: 0.12 * v, type: 'highpass', f: 4000 }); break;
+      case 'fall':
+        this.hiss(0.6, { vol: 0.3 * v, f: 600, f2: 150, q: 0.8, verb: cave });
+        this.tone(70, 0.5, { vol: 0.5 * v, slide: 40, at: 0.45 }); break;
+      case 'warn':
+        this.tone(330, 0.18, { type: 'sawtooth', vol: 0.08 * v, slide: 520, verb: 0.4 }); break;
+      case 'boom':
+        this.tone(90, 0.45, { vol: 0.6 * v, slide: 35, verb: 0.3 + cave });
+        this.hiss(0.4, { vol: 0.35 * v, f: 500, f2: 120, q: 0.7 }); break;
       case 'crit':
         this.play('hit', v);
         this.tone(1400, 0.25, { type: 'triangle', vol: 0.15 * v, slide: 1800, verb: 0.5 }); break;
