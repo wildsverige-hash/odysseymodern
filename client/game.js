@@ -1,11 +1,13 @@
-import { TS, T, drawTile, drawHumanoid, drawMonster, drawNpc, drawItemIcon, LOOKS } from './art.js';
+import { TS, T, drawGround, drawTallProp, buildingImage, drawSmoke, shadow, drawHumanoid, drawMonster, drawNpc, drawItemIcon, LOOKS } from './art.js';
+
+const TALL = new Set([T.TREE, T.DEAD_TREE, T.BUSH, T.ROCK, T.WELL, T.FIRE]);
 
 const BLOCKING = new Set([T.WATER, T.TREE, T.WALL, T.ROCK, T.CAVE_WALL, T.WELL, T.FIRE, T.ROOF, T.DEAD_TREE]);
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right' };
 const ITEM_NAMES = {
-  potion: 'Läkedryck', bigpotion: 'Stor läkedryck', stick: 'Träpinne', dagger: 'Kniv', ironsword: 'Järnsvärd',
-  steelaxe: 'Stålyxa', runeblade: 'Runklinga', cloth: 'Tygtunika', leather: 'Läderrustning', chain: 'Ringbrynja', plate: 'Plåtrustning',
+  potion: 'Healing Potion', bigpotion: 'Greater Potion', stick: 'Wooden Stick', dagger: 'Dagger', ironsword: 'Iron Sword',
+  steelaxe: 'Steel Axe', runeblade: 'Runeblade', cloth: 'Cloth Tunic', leather: 'Leather Armor', chain: 'Chainmail', plate: 'Plate Armor',
 };
 const MOVE_MS = 150;
 
@@ -22,7 +24,7 @@ const fx = [];
 let lastMoveSent = 0, lastServerPos = null;
 const held = [];
 
-// ---------- Inloggning ----------
+// ---------- Login ----------
 let look = Math.floor(Math.random() * LOOKS.length);
 LOOKS.forEach((_, i) => {
   const c = document.createElement('canvas'); c.width = 32; c.height = 32;
@@ -35,7 +37,7 @@ $('name').value = localStorage.getItem('vm_name') || '';
 
 $('login-form').onsubmit = (e) => {
   e.preventDefault();
-  $('login-error').textContent = 'Ansluter…';
+  $('login-error').textContent = 'Connecting…';
   connect($('name').value.trim(), $('password').value);
 };
 
@@ -44,14 +46,14 @@ function connect(name, password) {
   ws.onopen = () => ws.send(JSON.stringify({ t: 'login', name, password, look }));
   ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
   ws.onclose = () => {
-    if (myId) { addChat(null, 'Förbindelsen bröts. Laddar om…', '#ff7b7b'); setTimeout(() => location.reload(), 2500); }
-    else $('login-error').textContent = 'Kunde inte ansluta till servern.';
+    if (myId) { addChat(null, 'Connection lost. Reloading…', '#ff7b7b'); setTimeout(() => location.reload(), 2500); }
+    else $('login-error').textContent = 'Could not connect to the server.';
   };
   localStorage.setItem('vm_name', name);
 }
 const send = (m) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
 
-// ---------- Nätverk ----------
+// ---------- Network ----------
 function onMessage(m) {
   switch (m.t) {
     case 'loginError': $('login-error').textContent = m.error; ws.close(); break;
@@ -76,7 +78,7 @@ function applySnap(m) {
     let e = ents.get(p.id);
     if (!e) { e = { ...p, type: 'player', rx: p.x, ry: p.y }; ents.set(p.id, e); }
     if (p.id === myId) {
-      // Klientförutsägelse: rätta bara om vi inte rört oss nyligen
+      // Client-side prediction: only correct when we haven't moved recently
       const settled = performance.now() - lastMoveSent > 350;
       const { x, y, dir } = e;
       Object.assign(e, p);
@@ -117,15 +119,15 @@ function iconCanvas(kind) {
 function renderStats() {
   const s = stats;
   $('hpbar').style.width = `${(s.hp / s.maxHp) * 100}%`;
-  $('hptext').textContent = `Hälsa ${s.hp} / ${s.maxHp}`;
+  $('hptext').textContent = `Health ${s.hp} / ${s.maxHp}`;
   $('xpbar').style.width = `${(s.xp / s.xpNext) * 100}%`;
-  $('xptext').textContent = `Erfarenhet ${s.xp} / ${s.xpNext}`;
+  $('xptext').textContent = `Experience ${s.xp} / ${s.xpNext}`;
   $('lvl').textContent = s.level; $('gold').textContent = s.gold;
   $('atk').textContent = s.atk; $('def').textContent = s.def;
   $('weapon').textContent = ITEM_NAMES[s.weapon]; $('armor').textContent = ITEM_NAMES[s.armor];
   const inv = $('inv'); inv.innerHTML = '';
   for (const [k, n] of Object.entries(s.inv)) {
-    const slot = document.createElement('div'); slot.className = 'slot'; slot.title = `${ITEM_NAMES[k]} – klick: använd/utrusta, högerklick: sälj (i butik)`;
+    const slot = document.createElement('div'); slot.className = 'slot'; slot.title = `${ITEM_NAMES[k]} – click: use/equip, right-click: sell (in a shop)`;
     slot.appendChild(iconCanvas(k));
     const label = document.createElement('span'); label.textContent = ITEM_NAMES[k]; slot.appendChild(label);
     const c = document.createElement('span'); c.className = 'count'; c.textContent = n > 1 ? n : ''; slot.appendChild(c);
@@ -140,10 +142,10 @@ function openShop(m) {
   const box = $('shop-items'); box.innerHTML = '';
   for (const it of m.items) {
     const row = document.createElement('div'); row.className = 'shop-item';
-    const stat = it.atk ? ` (⚔ +${it.atk})` : it.def ? ` (🛡 +${it.def})` : it.heal ? ` (+${it.heal} hälsa)` : '';
+    const stat = it.atk ? ` (⚔ +${it.atk})` : it.def ? ` (🛡 +${it.def})` : it.heal ? ` (+${it.heal} health)` : '';
     row.append(iconCanvas(it.key));
     const name = document.createElement('span'); name.textContent = it.name + stat; name.style.flex = '1';
-    const price = document.createElement('span'); price.className = 'price'; price.textContent = `${it.price} guld`;
+    const price = document.createElement('span'); price.className = 'price'; price.textContent = `${it.price} gold`;
     row.append(name, price);
     row.onclick = () => send({ t: 'buy', item: it.key });
     box.appendChild(row);
@@ -154,7 +156,7 @@ function openShop(m) {
 function closeShop() { $('shop').classList.add('hidden'); }
 $('shop-close').onclick = closeShop;
 
-// ---------- Inmatning ----------
+// ---------- Input ----------
 const chatInput = $('chat-input');
 chatInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { if (chatInput.value.trim()) send({ t: 'chat', text: chatInput.value }); chatInput.value = ''; chatInput.blur(); }
@@ -210,30 +212,33 @@ function render(now) {
   const ox = Math.round(camX * TS), oy = Math.round(camY * TS);
   const x0 = Math.floor(camX), y0 = Math.floor(camY);
 
+  const getTile = (x, y) => tileAt(x, y);
   for (let y = y0; y <= y0 + VIEW_H; y++) for (let x = x0; x <= x0 + VIEW_W; x++) {
     if (x >= map.w || y >= map.h) continue;
-    const t = tileAt(x, y);
-    // Hus- och trädlager ritas i y-sorteringen nedan
-    if (t === T.TREE || t === T.DEAD_TREE) drawTile(ctx, map.id === 'cave' ? T.CAVE_FLOOR : T.GRASS, x, y, x * TS - ox, y * TS - oy, now);
-    else drawTile(ctx, t, x, y, x * TS - ox, y * TS - oy, now);
+    drawGround(ctx, getTile, x, y, x * TS - ox, y * TS - oy, now);
   }
 
   for (const d of drops) drawItemIcon(ctx, d.kind, d.x * TS - ox, d.y * TS - oy + Math.sin(now / 300 + d.x) * 2);
 
-  // Y-sorterade objekt: träd, NPC:er, spelare, monster
+  // Y-sorted objects: trees, buildings, NPCs, players, monsters
   const sprites = [];
-  for (let y = y0; y <= y0 + VIEW_H + 1; y++) for (let x = x0 - 1; x <= x0 + VIEW_W; x++) {
+  for (let y = y0; y <= y0 + VIEW_H + 2; y++) for (let x = x0 - 1; x <= x0 + VIEW_W + 1; x++) {
     if (x < 0 || y < 0 || x >= map.w || y >= map.h) continue;
     const t = tileAt(x, y);
-    if (t === T.TREE || t === T.DEAD_TREE) sprites.push({ y, draw: () => drawTile(ctx, t, x, y, x * TS - ox, y * TS - oy, now) });
+    if (TALL.has(t)) sprites.push({ y: y + 0.5, draw: () => drawTallProp(ctx, t, x, y, x * TS - ox, y * TS - oy, now) });
   }
-  for (const n of map.npcs) sprites.push({ y: n.y + 0.1, draw: () => { drawNpc(ctx, n.x * TS - ox, n.y * TS - oy, n.look, now); label(n.name, n.x * TS - ox + 16, n.y * TS - oy - 4, '#c9f'); } });
+  for (const b of map.buildings || []) {
+    const bx = b.x * TS - ox - 8, by = b.y * TS - oy - 16;
+    if (bx > canvas.width || by > canvas.height || bx + b.w * TS + 16 < 0 || by + b.h * TS + 24 < 0) continue;
+    sprites.push({ y: b.y + b.h - 0.5, draw: () => { ctx.drawImage(buildingImage(b), bx, by); drawSmoke(ctx, b, bx, by, now); } });
+  }
+  for (const n of map.npcs) sprites.push({ y: n.y + 0.6, draw: () => { drawNpc(ctx, n.x * TS - ox, n.y * TS - oy, n.look, now); label(n.name, n.x * TS - ox + 16, n.y * TS - oy - 4, '#d7b8ff'); } });
   for (const e of ents.values()) {
-    sprites.push({ y: e.ry + 0.2, draw: () => drawEntity(e, e.rx * TS - ox, e.ry * TS - oy, now) });
+    sprites.push({ y: e.ry + 0.6, draw: () => drawEntity(e, e.rx * TS - ox, e.ry * TS - oy, now) });
   }
   sprites.sort((a, b) => a.y - b.y).forEach((s) => s.draw());
 
-  // Effekter
+  // Effects
   for (let i = fx.length - 1; i >= 0; i--) {
     const f = fx[i]; const age = now - f.born;
     const sx = f.x * TS - ox, sy = f.y * TS - oy;
@@ -255,7 +260,7 @@ function render(now) {
     }
   }
 
-  // Mörker i grottan
+  // Darkness in the cave
   if (map.id === 'cave') {
     const lx = me.rx * TS - ox + 16, ly = me.ry * TS - oy + 16;
     const g = ctx.createRadialGradient(lx, ly, 40, lx, ly, 260);
@@ -265,28 +270,31 @@ function render(now) {
   if (me.dead) {
     ctx.fillStyle = 'rgba(80,0,0,.5)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.font = 'bold 32px Georgia'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
-    ctx.fillText('Du har fallit…', canvas.width / 2, canvas.height / 2);
+    ctx.fillText('You have fallen…', canvas.width / 2, canvas.height / 2);
   }
   requestAnimationFrame(render);
 }
 
 function label(text, x, y, color = '#fff') {
-  ctx.font = 'bold 12px Georgia'; ctx.textAlign = 'center';
-  ctx.fillStyle = '#000'; ctx.fillText(text, x + 1, y + 1);
-  ctx.fillStyle = color; ctx.fillText(text, x, y);
+  ctx.font = 'bold 13px "Trebuchet MS", Verdana, sans-serif'; ctx.textAlign = 'center';
+  ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = '#000';
+  ctx.strokeText(text, x, y); ctx.fillStyle = color; ctx.fillText(text, x, y);
 }
 
 function drawEntity(e, sx, sy, now) {
   const moving = Math.abs(e.x - e.rx) + Math.abs(e.y - e.ry) > 0.05;
   if (e.type === 'player') {
+    shadow(ctx, sx, sy);
     if (e.dead) ctx.globalAlpha = 0.35;
     const step = moving ? (Math.floor(now / 120) % 2) + 1 : 0;
     drawHumanoid(ctx, sx, sy, e.look, e.dir, step, { weapon: e.weapon, armor: e.armor });
     ctx.globalAlpha = 1;
-    label(e.name, sx + 16, sy - 4, e.id === myId ? '#ffffff' : '#ffe08a');
+    label(e.name, sx + 16, sy - 4, '#ffffff');
     if (e.hp < e.maxHp) hpBar(sx, sy + 32, e.hp / e.maxHp);
     if (e.bubble && now - e.bubbleAt < 4000) bubble(e.bubble, sx + 16, sy - 20);
   } else {
+    if (e.kind !== 'bat') shadow(ctx, sx, sy, e.kind === 'boneking' ? 16 : 11);
+    else shadow(ctx, sx, sy, 6);
     drawMonster(ctx, e.kind, sx, sy, e.dir, now, e.id);
     if (e.hp < e.maxHp) hpBar(sx, sy + (e.kind === 'boneking' ? -18 : -4), e.hp / e.maxHp);
     if (e.kind === 'boneking') label(e.name, sx + 16, sy - 22, '#ff9cf0');

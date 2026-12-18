@@ -15,7 +15,7 @@ const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
 const PORT = Number(process.env.PORT) || 3000;
 const TICK_MS = 100;
 
-// ---------- Konton ----------
+// ---------- Accounts ----------
 fs.mkdirSync(DATA_DIR, { recursive: true });
 let accounts = {};
 try { accounts = JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf8')); } catch { accounts = {}; }
@@ -29,7 +29,7 @@ function saveAccounts() {
 setInterval(saveAccounts, 15000);
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
 
-// ---------- Värld ----------
+// ---------- World ----------
 const maps = buildWorld();
 const players = new Map();   // id -> player
 const monsters = new Map();  // id -> monster
@@ -72,7 +72,7 @@ for (const map of Object.values(maps)) {
   }
 }
 
-// ---------- Spelare ----------
+// ---------- Players ----------
 function defaultChar(look) {
   const s = maps.overworld.respawn;
   return {
@@ -100,7 +100,7 @@ function stats(p) {
 
 function mapPayload(mapId) {
   const m = maps[mapId];
-  return { t: 'map', id: m.id, name: m.name, w: m.w, h: m.h, tiles: m.tiles,
+  return { t: 'map', id: m.id, name: m.name, w: m.w, h: m.h, tiles: m.tiles, buildings: m.buildings,
     npcs: m.npcs.map(({ id, name, x, y, look }) => ({ id, name, x, y, look })) };
 }
 
@@ -117,7 +117,7 @@ function persist(p) {
 function changeMap(p, mapId, x, y) {
   p.map = mapId; p.x = x; p.y = y;
   send(p, mapPayload(mapId));
-  sys(p, `Du går in i ${maps[mapId].name}.`, '#9fd3ff');
+  sys(p, `You enter ${maps[mapId].name}.`, '#9fd3ff');
 }
 
 function gainXp(p, amount) {
@@ -127,7 +127,7 @@ function gainXp(p, amount) {
     p.level++;
     p.hp = maxHp(p);
     broadcast({ t: 'fx', kind: 'levelup', x: p.x, y: p.y }, p.map);
-    broadcast({ t: 'chat', from: null, text: `${p.name} nådde nivå ${p.level}!`, color: '#7dff9b' });
+    broadcast({ t: 'chat', from: null, text: `${p.name} reached level ${p.level}!`, color: '#7dff9b' });
   }
 }
 
@@ -135,7 +135,7 @@ function killPlayer(p, killerName) {
   p.dead = true;
   const lost = Math.floor(p.gold * 0.1);
   p.gold -= lost;
-  sys(p, `Du besegrades av ${killerName} och tappade ${lost} guld.`, '#ff7b7b');
+  sys(p, `You were slain by ${killerName} and dropped ${lost} gold.`, '#ff7b7b');
   setTimeout(() => {
     if (!players.has(p.id)) return;
     p.dead = false;
@@ -160,13 +160,13 @@ function killMonster(mon, killer) {
     const kind = def.boss ? 'runeblade' : (mon.kind === 'skeleton' ? 'bigpotion' : 'potion');
     drops.set(did, { id: did, map: mon.map, x: mon.x, y: mon.y, kind, amount: 1, expires: Date.now() + 60000 });
   }
-  if (def.boss) broadcast({ t: 'chat', from: null, text: `${killer.name} har fällt ${def.name}!`, color: '#ff9cf0' });
+  if (def.boss) broadcast({ t: 'chat', from: null, text: `${killer.name} has defeated ${def.name}!`, color: '#ff9cf0' });
   send(killer, stats(killer));
 }
 
 function facing(e) { const [dx, dy] = DIRS[e.dir]; return [e.x + dx, e.y + dy]; }
 
-// ---------- Meddelandehantering ----------
+// ---------- Message handling ----------
 function handle(p, msg) {
   const now = Date.now();
   switch (msg.t) {
@@ -182,9 +182,9 @@ function handle(p, msg) {
       if (portal) changeMap(p, portal.to, portal.tx, portal.ty);
       for (const d of drops.values()) {
         if (d.map === p.map && d.x === p.x && d.y === p.y) {
-          if (d.kind === 'gold') { p.gold += d.amount; sys(p, `+${d.amount} guld`, '#ffd700'); }
-          else if (ITEMS[d.kind].type === 'consumable') { p.inv[d.kind] = (p.inv[d.kind] || 0) + d.amount; sys(p, `Du plockade upp ${ITEMS[d.kind].name}.`); }
-          else { p.inv[d.kind] = (p.inv[d.kind] || 0) + 1; sys(p, `Du hittade ${ITEMS[d.kind].name}! Utrusta med I.`, '#ff9cf0'); }
+          if (d.kind === 'gold') { p.gold += d.amount; sys(p, `+${d.amount} gold`, '#ffd700'); }
+          else if (ITEMS[d.kind].type === 'consumable') { p.inv[d.kind] = (p.inv[d.kind] || 0) + d.amount; sys(p, `You picked up ${ITEMS[d.kind].name}.`); }
+          else { p.inv[d.kind] = (p.inv[d.kind] || 0) + 1; sys(p, `You found ${ITEMS[d.kind].name}! Click it in your bag to equip.`, '#ff9cf0'); }
           drops.delete(d.id);
           send(p, stats(p));
         }
@@ -228,7 +228,7 @@ function handle(p, msg) {
         p.inv[msg.item]--;
         if (old !== 'stick' && old !== 'cloth') p.inv[old] = (p.inv[old] || 0) + 1;
         p[slot] = msg.item;
-        sys(p, `Du utrustade ${item.name}.`);
+        sys(p, `You equipped ${item.name}.`);
       }
       if (p.inv[msg.item] <= 0) delete p.inv[msg.item];
       send(p, stats(p));
@@ -250,11 +250,11 @@ function handle(p, msg) {
       const npc = maps[p.map].npcs.find((n) => n.id === p.shopNpc);
       const item = ITEMS[msg.item];
       if (!npc || !item || !SHOPS[npc.shop].includes(msg.item)) return;
-      if (Math.abs(npc.x - p.x) + Math.abs(npc.y - p.y) > 2) return sys(p, 'Du står för långt bort.');
-      if (p.gold < item.price) return sys(p, 'Du har inte råd.', '#ff7b7b');
+      if (Math.abs(npc.x - p.x) + Math.abs(npc.y - p.y) > 2) return sys(p, 'You are too far away.');
+      if (p.gold < item.price) return sys(p, 'You cannot afford that.', '#ff7b7b');
       p.gold -= item.price;
       p.inv[msg.item] = (p.inv[msg.item] || 0) + 1;
-      sys(p, `Du köpte ${item.name}.`);
+      sys(p, `You bought ${item.name}.`);
       send(p, stats(p));
       return;
     }
@@ -265,7 +265,7 @@ function handle(p, msg) {
       p.inv[msg.item]--;
       if (p.inv[msg.item] <= 0) delete p.inv[msg.item];
       p.gold += price;
-      sys(p, `Du sålde ${item.name} för ${price} guld.`);
+      sys(p, `You sold ${item.name} for ${price} gold.`);
       send(p, stats(p));
       return;
     }
@@ -283,29 +283,29 @@ function handle(p, msg) {
 function command(p, text) {
   const [cmd, ...rest] = text.split(' ');
   switch (cmd.toLowerCase()) {
-    case '/hjälp': case '/help':
-      return sys(p, 'Kommandon: /vilka, /v <namn> <text> (viska), /global <text>, /hjälp');
-    case '/vilka': case '/who':
+    case '/help':
+      return sys(p, 'Commands: /who, /w <name> <text> (whisper), /g <text> (global), /help');
+    case '/who':
       return sys(p, `Online (${players.size}): ${[...players.values()].map((q) => `${q.name} [${q.level}]`).join(', ')}`);
-    case '/v': case '/w': {
+    case '/w': {
       const target = [...players.values()].find((q) => q.name.toLowerCase() === (rest[0] || '').toLowerCase());
       const body = rest.slice(1).join(' ');
-      if (!target || !body) return sys(p, 'Hittade ingen sådan spelare.');
-      send(target, { t: 'chat', from: `${p.name} viskar`, text: body, color: '#f8a' });
-      return send(p, { t: 'chat', from: `Till ${target.name}`, text: body, color: '#f8a' });
+      if (!target || !body) return sys(p, 'No such player online.');
+      send(target, { t: 'chat', from: `${p.name} whispers`, text: body, color: '#f8a' });
+      return send(p, { t: 'chat', from: `To ${target.name}`, text: body, color: '#f8a' });
     }
     case '/global': case '/g':
       return broadcast({ t: 'chat', from: `[G] ${p.name}`, text: rest.join(' '), color: '#8ef' });
     default:
-      return sys(p, 'Okänt kommando. Skriv /hjälp');
+      return sys(p, 'Unknown command. Type /help');
   }
 }
 
 function login(ws, msg) {
   const name = String(msg.name || '').trim();
   const pw = String(msg.password || '');
-  if (!/^[A-Za-z0-9_ÅÄÖåäö]{3,14}$/.test(name)) return { error: 'Namnet måste vara 3–14 tecken (bokstäver, siffror, _).' };
-  if (pw.length < 4 || pw.length > 64) return { error: 'Lösenordet måste vara minst 4 tecken.' };
+  if (!/^[A-Za-z0-9_]{3,14}$/.test(name)) return { error: 'Name must be 3–14 characters (letters, digits, _).' };
+  if (pw.length < 4 || pw.length > 64) return { error: 'Password must be at least 4 characters.' };
   const key = name.toLowerCase();
   let acc = accounts[key];
   if (!acc) {
@@ -313,9 +313,9 @@ function login(ws, msg) {
     acc = accounts[key] = { name, salt, hash: hashPw(pw, salt), char: defaultChar(Number(msg.look) % 8 || 0) };
     accountsDirty = true;
   } else if (hashPw(pw, acc.salt) !== acc.hash) {
-    return { error: 'Fel lösenord.' };
+    return { error: 'Wrong password.' };
   }
-  if ([...players.values()].some((q) => q.name.toLowerCase() === key)) return { error: 'Den karaktären är redan inloggad.' };
+  if ([...players.values()].some((q) => q.name.toLowerCase() === key)) return { error: 'That character is already logged in.' };
   const c = acc.char;
   const p = {
     id: newId('p'), ws, name: acc.name, ...structuredClone(c),
@@ -325,7 +325,7 @@ function login(ws, msg) {
   return { player: p };
 }
 
-// ---------- Spelloop ----------
+// ---------- Game loop ----------
 let tick = 0;
 setInterval(() => {
   tick++;
@@ -334,7 +334,7 @@ setInterval(() => {
     if (mon.dead) { if (now >= mon.respawnAt) spawnMonster(mon); continue; }
     const def = MONSTERS[mon.kind];
     if (mon.atkCd > 0) mon.atkCd--;
-    // Hitta mål
+    // Find target
     let target = mon.target && players.get(mon.target);
     if (!target || target.dead || target.map !== mon.map || Math.abs(target.x - mon.x) + Math.abs(target.y - mon.y) > def.aggro * 2) {
       target = null; mon.target = null;
@@ -387,7 +387,7 @@ setInterval(() => {
     }
   }
 
-  // Långsam hälsoregenerering
+  // Slow health regeneration
   if (tick % 30 === 0) {
     for (const p of players.values()) {
       if (!p.dead && p.hp < maxHp(p)) { p.hp = Math.min(maxHp(p), p.hp + Math.ceil(maxHp(p) * 0.04)); send(p, stats(p)); }
@@ -395,7 +395,7 @@ setInterval(() => {
   }
   for (const d of drops.values()) if (now > d.expires) drops.delete(d.id);
 
-  // Snapshots per karta
+  // Snapshots per map
   for (const mapId of Object.keys(maps)) {
     const ps = [...players.values()].filter((p) => p.map === mapId);
     if (!ps.length) continue;
@@ -417,7 +417,7 @@ const server = http.createServer((req, res) => {
   const file = path.normalize(path.join(CLIENT_DIR, url === '/' ? 'index.html' : url));
   if (!file.startsWith(CLIENT_DIR)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
-    if (err) { res.writeHead(404); return res.end('Hittades inte'); }
+    if (err) { res.writeHead(404); return res.end('Not found'); }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
     res.end(data);
   });
@@ -438,8 +438,8 @@ wss.on('connection', (ws) => {
       send(player, { t: 'welcome', id: player.id, name: player.name });
       send(player, mapPayload(player.map));
       send(player, stats(player));
-      sys(player, `Välkommen till Vildmark, ${player.name}! Skriv /hjälp för kommandon.`, '#9fd3ff');
-      broadcast({ t: 'chat', from: null, text: `${player.name} loggade in.`, color: '#aaa' });
+      sys(player, `Welcome to Wildmark, ${player.name}! Type /help for commands.`, '#9fd3ff');
+      broadcast({ t: 'chat', from: null, text: `${player.name} has logged in.`, color: '#aaa' });
       return;
     }
     handle(player, msg);
@@ -448,11 +448,11 @@ wss.on('connection', (ws) => {
     if (!player) return;
     persist(player);
     players.delete(player.id);
-    broadcast({ t: 'chat', from: null, text: `${player.name} loggade ut.`, color: '#aaa' });
+    broadcast({ t: 'chat', from: null, text: `${player.name} has logged out.`, color: '#aaa' });
   });
 });
 
-server.listen(PORT, () => console.log(`Vildmark körs på http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`Wildmark is running on http://localhost:${PORT}`));
 const shutdown = () => { for (const p of players.values()) persist(p); saveAccounts(); process.exit(0); };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

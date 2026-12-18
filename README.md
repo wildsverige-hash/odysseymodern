@@ -1,43 +1,51 @@
-# Vildmark Online
+# Wildmark Online
 
-Ett eget 2D-MMORPG i fågelperspektiv som spelas i webbläsaren, i samma anda som de klassiska rutnätsbaserade onlinerollspelen från 2000-talet. All kod och grafik är skriven från grunden. Grafiken ritas med kod och spelet använder inga lånade bildfiler.
+An original top-down 2D MMORPG that runs in the browser, in the spirit of the classic tile-based online RPGs of the early 2000s. All code and art is written from scratch: every sprite and tile is drawn with code, no external image files.
 
-## Starta
+## Quick start
+
+1. Install **Node.js** (LTS) from https://nodejs.org
+2. Download this repository (green **Code** button → *Download ZIP*, or `git clone`) and unzip it.
+3. **Windows:** double-click `start.bat`. **Mac/Linux:** run `./start.sh`.
+4. Your browser opens http://localhost:3000. Enter a name and a password. A new name creates a new character.
+
+Or manually:
 
 ```bash
 npm install
 npm start
 ```
 
-Öppna sedan http://localhost:3000. Skriv ett namn och ett lösenord. Finns namnet inte redan skapas en ny karaktär. Öppna flera flikar för att se fler spelare samtidigt.
+Open several browser tabs to see multiple players at once. Friends on the same network can join via `http://<your-ip>:3000`.
 
-## Styrning
+## Controls
 
-| Tangent | Funktion |
+| Key | Action |
 |---|---|
-| Pilar / WASD | Gå |
-| Space | Attackera rutan framför dig |
-| E | Prata med NPC / öppna butik |
-| Q | Drick läkedryck |
-| Enter | Chatta |
-| Klick i väskan | Använd eller utrusta föremål |
-| Högerklick i väskan | Sälj (när en butik är öppen) |
+| Arrows / WASD | Move |
+| Space | Attack the tile in front of you |
+| E | Talk to an NPC / open a shop |
+| Q | Drink a potion |
+| Enter | Chat |
+| Click item in bag | Use or equip |
+| Right-click item in bag | Sell (while a shop is open) |
 
-Chattkommandon: `/hjälp`, `/vilka`, `/v <namn> <text>` (viska), `/global <text>`.
+Chat commands: `/help`, `/who`, `/w <name> <text>` (whisper), `/g <text>` (global).
 
-## Innehåll
+## Content
 
-- **Ängsby**: en trygg stad med handlare, smed, vakt, brunn och lägereld. Monster kommer inte in i staden.
-- **Vildmarken**: skog, flod med bro, gröngeggor och gråvargar.
-- **Benhålan**: en mörk grotta med fladdermöss, benranglar och bossen **Benkungen**, som alltid släpper en Runklinga.
-- Nivåer, erfarenhet, guld, föremål som tappas, vapen och rustningar, död och återuppståndelse.
-- Konton med saltade och hashade lösenord (scrypt) som sparas i `data/accounts.json`.
+- **Meadowby**: a safe town with a merchant, a smith, a guard, a well and a campfire. Monsters can't enter.
+- **Wildmark**: forests, a river with a bridge, slimes and wolves.
+- **Bone Hollow**: a dark cave with bats, skeletons and the boss **The Bone King**, who always drops a Runeblade.
+- Levels, experience, gold, loot drops, weapons and armour, death and respawn.
+- Accounts with salted scrypt password hashes, saved in `data/accounts.json`.
 
-## Arkitektur
+## Architecture
 
-- `server/server.js`: auktoritativ Node.js-server (HTTP + WebSocket, 10 tick/s). Den sköter förflyttning, strid, AI, butiker, chatt och sparning.
-- `server/world.js`: kartgenerering. Överjorden är handbyggd och slumpad med fast frö. Grottan skapas med en cellulär automat.
-- `server/data.js`: monster, föremål och butiker. Lägg till nytt innehåll här.
-- `client/`: HTML/Canvas-klient med klientförutsägelse för förflyttning, mjuk interpolering och y-sortering.
+- `server/server.js`: authoritative Node.js server (HTTP + WebSocket, 10 ticks/s). It handles movement, combat, AI, shops, chat and saving.
+- `server/world.js`: map generation. The overworld is hand-laid with seeded randomness. The cave uses a cellular automaton.
+- `server/data.js`: monsters, items and shops. Add new content here.
+- `client/art.js`: all tiles, buildings, characters and monsters, drawn procedurally.
+- `client/game.js`: rendering, client-side prediction, interpolation, y-sorting and UI.
 
-Miljövariabler: `PORT` (standard 3000) och `DATA_DIR` (standard `./data`).
+Environment variables: `PORT` (default 3000) and `DATA_DIR` (default `./data`).

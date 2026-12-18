@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="sv">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vildmark Online</title>
+<title>Wildmark Online</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,37 +12,37 @@
     <canvas id="game" width="640" height="480"></canvas>
     <div id="mapname"></div>
     <div id="shop" class="panel hidden">
-      <div class="panel-head"><span id="shop-title">Butik</span><button id="shop-close">✕</button></div>
+      <div class="panel-head"><span id="shop-title">Shop</span><button id="shop-close">✕</button></div>
       <div id="shop-items"></div>
-      <div class="hint">Klicka för att köpa. Sälj genom att högerklicka i din väska.</div>
+      <div class="hint">Click to buy. Right-click an item in your bag to sell it.</div>
     </div>
   </div>
   <aside id="side">
-    <h1>Vildmark</h1>
+    <h1>Wildmark</h1>
     <div id="stats">
       <div class="bar"><div id="hpbar" class="fill hp"></div><span id="hptext"></span></div>
       <div class="bar"><div id="xpbar" class="fill xp"></div><span id="xptext"></span></div>
-      <div class="row"><span>Nivå <b id="lvl">1</b></span><span>🪙 <b id="gold">0</b></span></div>
+      <div class="row"><span>Level <b id="lvl">1</b></span><span>🪙 <b id="gold">0</b></span></div>
       <div class="row"><span>⚔ <b id="atk">0</b> <small id="weapon"></small></span></div>
       <div class="row"><span>🛡 <b id="def">0</b> <small id="armor"></small></span></div>
     </div>
-    <h2>Väska <small>(klicka = använd/utrusta)</small></h2>
+    <h2>Bag <small>(click to use / equip)</small></h2>
     <div id="inv"></div>
-    <h2>Chatt</h2>
+    <h2>Chat</h2>
     <div id="chat"></div>
-    <input id="chat-input" maxlength="140" placeholder="Tryck Enter för att chatta…">
-    <div class="keys">Pilar/WASD: gå · Space: attackera · E: prata · Q: läkedryck · Enter: chatt</div>
+    <input id="chat-input" maxlength="140" placeholder="Press Enter to chat…">
+    <div class="keys">Arrows/WASD: move · Space: attack · E: talk · Q: potion · Enter: chat</div>
   </aside>
 </div>
 
 <div id="login">
   <form id="login-form">
-    <h1>Vildmark Online</h1>
-    <p>Logga in eller skapa en ny karaktär.</p>
-    <input id="name" placeholder="Namn" maxlength="14" autocomplete="username" required>
-    <input id="password" type="password" placeholder="Lösenord" autocomplete="current-password" required>
+    <h1>Wildmark Online</h1>
+    <p>Log in, or pick a new name to create a character.</p>
+    <input id="name" placeholder="Name" maxlength="14" autocomplete="username" required>
+    <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
     <div id="looks"></div>
-    <button type="submit">Spela</button>
+    <button type="submit">Play</button>
     <div id="login-error"></div>
   </form>
 </div>
