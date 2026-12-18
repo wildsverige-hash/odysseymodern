@@ -4,6 +4,7 @@ export const T = {
   GRASS: 0, DIRT: 1, WATER: 2, TREE: 3, WALL: 4, FLOOR: 5, SAND: 6, FLOWERS: 7,
   BRIDGE: 8, ROCK: 9, CAVE_FLOOR: 10, CAVE_WALL: 11, STAIRS_DOWN: 12, STAIRS_UP: 13,
   WELL: 14, FIRE: 15, ROOF: 16, DOOR: 17, DEAD_TREE: 18, BUSH: 19,
+  LANTERN: 20, BARREL: 21, CRATE: 22, TORCH: 23,
 };
 const OUTLINE = '#120d08';
 
@@ -155,7 +156,14 @@ export function drawGround(ctx, getTile, x, y, sx, sy, time) {
   const t = getTile(x, y);
   const v = Math.floor(hash(x, y) * 6);
   if (t === T.WATER || t === T.BRIDGE) return drawWater(ctx, getTile, x, y, sx, sy, time, t === T.BRIDGE);
-  if (t === T.CAVE_WALL) { ctx.drawImage(caveWallImage(v % 3, getTile(x, y + 1) !== T.CAVE_WALL), sx, sy); return; }
+  if (t === T.CAVE_WALL || t === T.TORCH) {
+    ctx.drawImage(caveWallImage(v % 3, getTile(x, y + 1) !== T.CAVE_WALL && getTile(x, y + 1) !== T.TORCH), sx, sy);
+    if (t === T.TORCH) {
+      px(ctx, OUTLINE, sx + 13, sy + 14, 6, 12); px(ctx, '#5a3a1e', sx + 14, sy + 15, 4, 10); px(ctx, '#8a8278', sx + 12, sy + 13, 8, 3);
+      drawSmallFlame(ctx, sx + 16, sy + 12, time, x * 7 + y);
+    }
+    return;
+  }
   if (t === T.ROOF || t === T.WALL) { ctx.drawImage(groundImage(T.DIRT, v), sx, sy); return; }
   ctx.drawImage(groundImage(t, v), sx, sy);
   if (t === T.DIRT || t === T.SAND || t === T.STAIRS_DOWN || t === T.DOOR || t === T.WELL) {
@@ -256,22 +264,65 @@ function tallCache(key, w, h, fn) {
 
 export function drawTallProp(ctx, t, x, y, sx, sy, time) {
   const v = Math.floor(hash(x, y, 7) * 6);
-  if (t === T.TREE) {
-    const kind = hash(x, y, 8) < 0.3 ? 'pine' : 'leaf';
-    ctx.drawImage(treeImage(kind, v), sx - 16, sy - 48);
-  } else if (t === T.DEAD_TREE) {
-    ctx.drawImage(treeImage('dead', 0), sx - 16, sy - 48);
+  if (t === T.TREE || t === T.DEAD_TREE) {
+    const img = t === T.TREE ? treeImage(hash(x, y, 8) < 0.3 ? 'pine' : 'leaf', v) : treeImage('dead', 0);
+    // Wind: a slow sway plus gusts that roll across the map
+    const gust = Math.max(0, Math.sin(time / 2600 - x * 0.18)) ** 4;
+    const k = Math.sin(time / 900 + x * 0.7 + y * 0.3) * (0.012 + gust * 0.03) + gust * 0.02;
+    ctx.save(); ctx.translate(sx + 16, sy + 32); ctx.transform(1, 0, -k, 1, 0, 0);
+    ctx.drawImage(img, -32, -80); ctx.restore();
+  } else if (t === T.LANTERN) {
+    ctx.drawImage(lanternImage(), sx, sy - 32);
+    const on = lampsOn;
+    px(ctx, on ? '#ffd27a' : '#c8b890', sx + 13, sy - 24, 6, 7);
+    if (on) px(ctx, '#fff6d0', sx + 15, sy - 22, 2, 3);
+  } else if (t === T.BARREL || t === T.CRATE) {
+    ctx.drawImage(t === T.BARREL ? barrelImage() : crateImage(), sx, sy);
   } else if (t === T.BUSH || t === T.ROCK || t === T.WELL || t === T.FIRE) {
     ctx.drawImage(propImage(t, v), sx, sy);
     if (t === T.FIRE) drawFlame(ctx, sx, sy, time, x);
   }
 }
 
+export let lampsOn = false;
+export function setLampsOn(v) { lampsOn = v; }
+
+function lanternImage() {
+  return tallCache('lantern', 32, 64, (ctx) => {
+    ellipse(ctx, 'rgba(0,0,0,.3)', 16, 60, 7, 3);
+    px(ctx, OUTLINE, 13, 14, 6, 48); px(ctx, '#3a3a42', 14, 15, 4, 46); px(ctx, '#5a5a66', 14, 15, 1, 46);
+    px(ctx, OUTLINE, 10, 56, 12, 6); px(ctx, '#3a3a42', 11, 57, 10, 4);
+    px(ctx, OUTLINE, 10, 4, 12, 13); px(ctx, '#2a2a30', 11, 5, 10, 11);
+    px(ctx, OUTLINE, 9, 2, 14, 3); px(ctx, '#4a4a54', 10, 2, 12, 2); px(ctx, OUTLINE, 15, 0, 2, 3);
+  });
+}
+function barrelImage() {
+  return cached('barrel', (ctx) => {
+    ellipse(ctx, 'rgba(0,0,0,.3)', 16, 29, 11, 3);
+    px(ctx, OUTLINE, 6, 6, 20, 24); px(ctx, '#7a4e2a', 7, 7, 18, 22); px(ctx, '#956238', 8, 7, 5, 22); px(ctx, '#5a361a', 21, 7, 4, 22);
+    for (const y of [10, 24]) { px(ctx, '#3a3a42', 7, y, 18, 2); px(ctx, '#6a6a74', 8, y, 6, 1); }
+    ellipse(ctx, OUTLINE, 16, 7, 10, 3.5); ellipse(ctx, '#8a5a30', 16, 7, 9, 2.6); ellipse(ctx, '#6a4424', 16, 7, 5, 1.4);
+  });
+}
+function crateImage() {
+  return cached('crate', (ctx) => {
+    ellipse(ctx, 'rgba(0,0,0,.3)', 16, 29, 13, 3);
+    px(ctx, OUTLINE, 4, 6, 24, 24); px(ctx, '#a07440', 5, 7, 22, 22);
+    px(ctx, '#7a5428', 5, 7, 22, 3); px(ctx, '#7a5428', 5, 26, 22, 3); px(ctx, '#7a5428', 5, 7, 3, 22); px(ctx, '#7a5428', 24, 7, 3, 22);
+    ctx.strokeStyle = '#7a5428'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(7, 9); ctx.lineTo(25, 27); ctx.stroke();
+    px(ctx, '#c09060', 6, 8, 20, 1);
+  });
+}
+
+function drawSmallFlame(ctx, x, y, time, seed) {
+  const f = Math.sin(time / 70 + seed) * 1.5;
+  ctx.fillStyle = '#e04000'; ctx.beginPath(); ctx.ellipse(x, y, 4, 7 + f, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffa000'; ctx.beginPath(); ctx.ellipse(x, y + 1, 2.6, 5 + f / 2, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff0a0'; ctx.beginPath(); ctx.ellipse(x, y + 3, 1.3, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+}
+
 function drawFlame(ctx, sx, sy, time, seed) {
   const f = Math.sin(time / 80 + seed) * 2, g = Math.cos(time / 110 + seed) * 2;
-  const glow = ctx.createRadialGradient(sx + 16, sy + 16, 2, sx + 16, sy + 16, 48);
-  glow.addColorStop(0, 'rgba(255,170,60,.35)'); glow.addColorStop(1, 'rgba(255,120,0,0)');
-  ctx.fillStyle = glow; ctx.fillRect(sx - 32, sy - 32, 96, 96);
   ctx.fillStyle = '#d83a00'; ctx.beginPath(); ctx.moveTo(sx + 7, sy + 22); ctx.quadraticCurveTo(sx + 8 + g, sy + 6 - f, sx + 16, sy + 1 - f); ctx.quadraticCurveTo(sx + 24 - g, sy + 8, sx + 25, sy + 22); ctx.fill();
   ctx.fillStyle = '#ff9a00'; ctx.beginPath(); ctx.moveTo(sx + 10, sy + 22); ctx.quadraticCurveTo(sx + 11 - g, sy + 11, sx + 16, sy + 7 + f); ctx.quadraticCurveTo(sx + 21, sy + 12, sx + 22, sy + 22); ctx.fill();
   ctx.fillStyle = '#ffe680'; ctx.beginPath(); ctx.moveTo(sx + 13, sy + 22); ctx.quadraticCurveTo(sx + 14, sy + 15, sx + 16, sy + 13 - g / 2); ctx.quadraticCurveTo(sx + 18, sy + 16, sx + 19, sy + 22); ctx.fill();
@@ -349,6 +400,13 @@ export function buildingImage(b) {
   });
 }
 
+// Window centres (world pixels relative to the building's top-left tile)
+export function buildingWindows(b) {
+  const W = b.w * TS, H = b.h * TS, wallY = H - Math.round(TS * 1.45);
+  const dx = Math.floor(b.w / 2) * TS + 6;
+  return [10, W - 26].filter((wx) => Math.abs(wx - dx) >= 26).map((wx) => ({ x: wx + 8, y: wallY + 16 }));
+}
+
 export function drawSmoke(ctx, b, sx, sy, time) {
   const cx = sx + 8 + b.w * TS - 17, cy = sy + 16 - 10;
   for (let i = 0; i < 4; i++) {
@@ -382,9 +440,14 @@ function shade(hex, f) {
 // Draw a sprite into a scratch canvas and stamp a dark 1px outline around it
 const scratch = makeCanvas(96, 96), sil = makeCanvas(96, 96);
 const sctx = scratch.getContext('2d'), silctx = sil.getContext('2d');
-function outlined(ctx, x, y, fn) {
+function outlined(ctx, x, y, fn, flash = 0) {
   sctx.clearRect(0, 0, 96, 96);
   fn(sctx, 32, 32);
+  if (flash > 0) {
+    sctx.globalCompositeOperation = 'source-atop';
+    sctx.fillStyle = `rgba(255,255,255,${flash})`; sctx.fillRect(0, 0, 96, 96);
+    sctx.globalCompositeOperation = 'source-over';
+  }
   silctx.globalCompositeOperation = 'source-over';
   silctx.clearRect(0, 0, 96, 96); silctx.drawImage(scratch, 0, 0);
   silctx.globalCompositeOperation = 'source-in'; silctx.fillStyle = OUTLINE; silctx.fillRect(0, 0, 96, 96);
@@ -462,7 +525,7 @@ function weapon(ctx, x, y, kind) {
 }
 
 export function drawHumanoid(ctx, x, y, look, dir, step, opts = {}) {
-  outlined(ctx, x, y, (c, ox, oy) => humanoidRaw(c, ox, oy, look, dir, step, opts));
+  outlined(ctx, x, y, (c, ox, oy) => humanoidRaw(c, ox, oy, look, dir, step, opts), opts.flash || 0);
 }
 
 function monsterRaw(ctx, kind, x, y, dir, time, id) {
@@ -527,8 +590,25 @@ function monsterRaw(ctx, kind, x, y, dir, time, id) {
   }
 }
 
-export function drawMonster(ctx, kind, x, y, dir, time, id) {
-  outlined(ctx, x, y, (c, ox, oy) => monsterRaw(c, kind, ox, oy, dir, time, id));
+export function drawMonster(ctx, kind, x, y, dir, time, id, flash = 0) {
+  outlined(ctx, x, y, (c, ox, oy) => monsterRaw(c, kind, ox, oy, dir, time, id), flash);
+}
+
+// ---------- Critters ----------
+export function drawButterfly(ctx, x, y, time, color, seed) {
+  const f = Math.abs(Math.sin(time / 70 + seed));
+  px(ctx, 'rgba(0,0,0,.18)', x - 1, y + 10, 3, 1);
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.round(x - 1 - 3 * f), Math.round(y - 2), Math.max(1, Math.round(3 * f)), 3);
+  ctx.fillRect(Math.round(x + 1), Math.round(y - 2), Math.max(1, Math.round(3 * f)), 3);
+  px(ctx, '#2a1a0e', x, y - 2, 1, 4);
+}
+export function drawBird(ctx, x, y, time, seed, shadowY) {
+  const f = Math.sin(time / 90 + seed);
+  ctx.fillStyle = 'rgba(0,0,0,.18)';
+  ctx.fillRect(Math.round(x - 3), Math.round(shadowY), 7, 2);
+  ctx.strokeStyle = '#1e1e24'; ctx.lineWidth = 1.5; ctx.beginPath();
+  ctx.moveTo(x - 5, y - 2 * f); ctx.lineTo(x, y + 1); ctx.lineTo(x + 5, y - 2 * f); ctx.stroke();
 }
 
 export function drawItemIcon(ctx, kind, x, y) {
@@ -570,9 +650,10 @@ function itemRaw(ctx, kind, x, y) {
   }
 }
 
-export function drawNpc(ctx, x, y, look, time) {
+export function drawNpc(ctx, x, y, look, time, dir = 'down', step = 0, marker = true) {
   shadow(ctx, x, y);
-  drawHumanoid(ctx, x, y, look, 'down', 0, {});
+  drawHumanoid(ctx, x, y, look, dir, step, {});
+  if (!marker) return;
   const b = Math.sin(time / 300) * 2;
   px(ctx, OUTLINE, x + 21, y - 13 + b, 12, 10);
   px(ctx, '#fff', x + 22, y - 12 + b, 10, 8); px(ctx, '#fff', x + 23, y - 4 + b, 2, 2);

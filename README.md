@@ -45,15 +45,26 @@ Players choose **Join online server** and enter the address. Put the server behi
 | Space | Attack the tile in front of you |
 | E | Talk to an NPC / open a shop |
 | Q | Drink a potion |
+| 1–6 | Use hotbar item |
+| B / I | Character and bag |
+| Esc | Menu (volume, fullscreen, quit) |
 | Enter | Chat |
 | Click item in bag | Use or equip |
 | Right-click item in bag | Sell (while a shop is open) |
 
 Chat commands: `/help`, `/who`, `/w <name> <text>` (whisper), `/g <text>` (global).
 
+## Features
+
+- **Living world**: a day/night cycle shared by all players, dynamic lighting (campfires, street lanterns, lit windows, wall torches, your own light radius in caves), rain with lightning and thunder, trees swaying in the wind, falling leaves, butterflies, birds and fireflies.
+- **Game feel**: screen shake, hit flashes, knockback, attack lunges, slash arcs, particle bursts, death animations and pop-up damage numbers.
+- **Procedural audio**: all sound effects, ambience (birds, crickets, fire, rain, cave drips) and generative music (day, night and cave moods) are synthesised at runtime. No audio files.
+- **Modern HUD**: full-window crisp pixel rendering, player frame, target frame, round minimap with clock, hotbar (keys 1–6), character/bag window (B), title cards, chat bubbles and volume settings.
+- **Trailer mode**: start with `?phase=0.9` to lock the time of day and `?rain=1` to force rain, for screenshots and trailers.
+
 ## Content
 
-- **Meadowby**: a safe town with a merchant, a smith, a guard, a well and a campfire. Monsters can't enter.
+- **Meadowby**: a safe town with a merchant, a smith, a guard, villagers who stroll around and chat, street lanterns, a well and a campfire. Monsters can't enter.
 - **Wildmark**: forests, a river with a bridge, slimes and wolves.
 - **Bone Hollow**: a dark cave with bats, skeletons and the boss **The Bone King**, who always drops a Runeblade.
 - Levels, experience, gold, loot drops, weapons and armour, death and respawn.
@@ -65,7 +76,9 @@ Chat commands: `/help`, `/who`, `/w <name> <text>` (whisper), `/g <text>` (globa
 - `server/world.js`: map generation. The overworld is hand-laid with seeded randomness. The cave uses a cellular automaton.
 - `server/data.js`: monsters, items and shops. Add new content here.
 - `client/art.js`: all tiles, buildings, characters and monsters, drawn procedurally.
-- `client/game.js`: rendering, client-side prediction, interpolation, y-sorting and UI.
+- `client/game.js`: rendering, camera, client-side prediction, interpolation, y-sorting and HUD.
+- `client/light.js`, `client/fx.js`, `client/audio.js`: lighting, particles and procedural audio.
+- `client/fonts/`: Pixelify Sans (SIL Open Font License, see `OFL.txt`).
 - `desktop/`: the Electron app (window, local server, optional Steamworks).
 - `server/main.js`: dedicated server entry point.
 

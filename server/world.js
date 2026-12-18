@@ -4,10 +4,12 @@ export const T = {
   GRASS: 0, DIRT: 1, WATER: 2, TREE: 3, WALL: 4, FLOOR: 5, SAND: 6, FLOWERS: 7,
   BRIDGE: 8, ROCK: 9, CAVE_FLOOR: 10, CAVE_WALL: 11, STAIRS_DOWN: 12, STAIRS_UP: 13,
   WELL: 14, FIRE: 15, ROOF: 16, DOOR: 17, DEAD_TREE: 18, BUSH: 19,
+  LANTERN: 20, BARREL: 21, CRATE: 22, TORCH: 23,
 };
 
 export const BLOCKING = new Set([
   T.WATER, T.TREE, T.WALL, T.ROCK, T.CAVE_WALL, T.WELL, T.FIRE, T.ROOF, T.DEAD_TREE,
+  T.LANTERN, T.BARREL, T.CRATE, T.TORCH,
 ]);
 
 function rng(seed) {
@@ -81,6 +83,11 @@ function buildOverworld() {
   house(m, 34, 21, 6, 4, 'stone');   // Smithy
   house(m, 22, 32, 5, 4, 'stone');   // Inn
   house(m, 35, 32, 5, 4, 'cabin');   // House
+  // Street lanterns and clutter
+  for (const [x, y] of [[29, 27], [32, 27], [29, 30], [32, 30], [21, 27], [40, 27], [29, 19], [32, 38], [43, 27], [52, 15]]) set(m, x, y, T.LANTERN);
+  for (const [x, y] of [[27, 22], [27, 23], [33, 22], [40, 22], [21, 34], [27, 33], [34, 34]]) set(m, x, y, T.BARREL);
+  for (const [x, y] of [[33, 23], [40, 23], [21, 33], [40, 34]]) set(m, x, y, T.CRATE);
+  set(m, 54, 15, T.FIRE);
   // Cave entrance in the north-east
   rect(m, 50, 8, 7, 6, T.ROCK);
   set(m, 53, 13, T.STAIRS_DOWN);
@@ -95,6 +102,12 @@ function buildOverworld() {
       greet: 'Sharp blades, honest prices.' },
     { id: 'npc_vakt', name: 'Guard Ylva', x: 31, y: 18, look: 4,
       greet: 'The cave to the north-east is crawling with skeletons. Be careful out there!' },
+    { id: 'npc_tove', name: 'Villager Tove', x: 26, y: 30, look: 1, wander: 4,
+      lines: ['Lovely weather today, isn\'t it?', 'Have you seen my chickens?', 'The nights get dark out here. Stay near the lanterns.'] },
+    { id: 'npc_harald', name: 'Old Harald', x: 36, y: 31, look: 3, wander: 3,
+      lines: ['In my day we fought the Bone King with sticks!', 'Rest by the fire, young one.', 'They say the Runeblade glows in the dark.'] },
+    { id: 'npc_alva', name: 'Little Alva', x: 31, y: 34, look: 6, wander: 6,
+      lines: ['Tag, you\'re it!', 'I\'m not scared of slimes!', 'Can you teach me to swing a sword?'] },
   );
   // Monster spawn zones
   m.spawns.push(
@@ -131,6 +144,11 @@ function buildCave() {
     if (r() < 0.5) y++; else x = Math.max(3, Math.min(W - 4, x + (r() < 0.5 ? -1 : 1)));
   }
   rect(m, x - 3, y - 3, 7, 6, T.CAVE_FLOOR);
+  // Torches on walls that face open floor
+  const tr = rng(99);
+  for (let ty = 2; ty < H - 2; ty++) for (let tx = 2; tx < W - 2; tx++) {
+    if (get(m, tx, ty) === T.CAVE_WALL && get(m, tx, ty + 1) === T.CAVE_FLOOR && tr() < 0.06) set(m, tx, ty, T.TORCH);
+  }
   rect(m, 8, 2, 5, 4, T.CAVE_FLOOR);
   set(m, 10, 3, T.STAIRS_UP);
   m.portals.push({ x: 10, y: 3, to: 'overworld', tx: 53, ty: 14 });

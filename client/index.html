@@ -8,38 +8,70 @@
 <link rel="icon" href="favicon.png">
 </head>
 <body>
-<div id="app">
-  <div id="game-wrap">
-    <canvas id="game" width="640" height="480"></canvas>
-    <div id="mapname"></div>
-    <div id="shop" class="panel hidden">
-      <div class="panel-head"><span id="shop-title">Shop</span><button id="shop-close">✕</button></div>
-      <div id="shop-items"></div>
-      <div class="hint">Click to buy. Right-click an item in your bag to sell it.</div>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="player-frame" class="frame">
+    <canvas id="portrait" width="32" height="32"></canvas>
+    <div class="pf-bars">
+      <div class="pf-top"><span id="pf-name"></span><span id="pf-level" class="badge">1</span></div>
+      <div class="bar hp"><div id="hpbar" class="fill"></div><span id="hptext"></span></div>
+      <div class="bar xp"><div id="xpbar" class="fill"></div><span id="xptext"></span></div>
     </div>
   </div>
-  <aside id="side">
-    <h1>Wildmark</h1>
-    <div id="stats">
-      <div class="bar"><div id="hpbar" class="fill hp"></div><span id="hptext"></span></div>
-      <div class="bar"><div id="xpbar" class="fill xp"></div><span id="xptext"></span></div>
-      <div class="row"><span>Level <b id="lvl">1</b></span><span>🪙 <b id="gold">0</b></span></div>
-      <div class="row"><span>⚔ <b id="atk">0</b> <small id="weapon"></small></span></div>
-      <div class="row"><span>🛡 <b id="def">0</b> <small id="armor"></small></span></div>
-    </div>
-    <h2>Bag <small>(click to use / equip)</small></h2>
-    <div id="inv"></div>
-    <h2>Chat</h2>
+
+  <div id="target-frame" class="frame hidden">
+    <div id="tf-name"></div>
+    <div class="bar hp"><div id="tf-bar" class="fill"></div></div>
+  </div>
+
+  <div id="minimap-wrap">
+    <canvas id="minimap" width="168" height="168"></canvas>
+    <div id="map-info" class="frame"><span id="clock"></span><span id="mm-name"></span><span id="online"></span></div>
+  </div>
+
+  <div id="chat-wrap">
     <div id="chat"></div>
     <input id="chat-input" maxlength="140" placeholder="Press Enter to chat…">
-    <div class="keys">Arrows/WASD: move · Space: attack · E: talk · Q: potion · Enter: chat</div>
-  </aside>
+  </div>
+
+  <div id="hotbar" class="frame">
+    <div id="slots"></div>
+    <div id="gold-box"><span class="coin"></span><span id="gold">0</span></div>
+  </div>
+
+  <div id="title-card"><div class="big"></div><div class="small"></div></div>
+  <div id="keys-hint">WASD move · Space attack · E talk · 1–6 items · B bag · Enter chat · Esc menu</div>
+
+  <div id="bag" class="panel hidden">
+    <div class="panel-head"><span>Character</span><button class="close" data-close="bag">✕</button></div>
+    <div class="bag-top">
+      <canvas id="bag-portrait" width="32" height="32"></canvas>
+      <div class="equip">
+        <div class="eq-slot" id="eq-weapon"></div>
+        <div class="eq-slot" id="eq-armor"></div>
+      </div>
+      <div class="stat-list">
+        <div>Level <b id="st-level"></b></div>
+        <div>Attack <b id="st-atk"></b></div>
+        <div>Defense <b id="st-def"></b></div>
+        <div>Gold <b id="st-gold"></b></div>
+      </div>
+    </div>
+    <div id="inv"></div>
+    <div class="hint">Click to use or equip. Right-click to sell while a shop is open.</div>
+  </div>
+
+  <div id="shop" class="panel hidden">
+    <div class="panel-head"><span id="shop-title">Shop</span><button class="close" data-close="shop">✕</button></div>
+    <div id="shop-items"></div>
+    <div class="hint">Click to buy. Right-click an item in your bag to sell it.</div>
+  </div>
 </div>
 
 <div id="login">
-  <form id="login-form">
-    <h1>Wildmark Online</h1>
-    <p>Log in, or pick a new name to create a character.</p>
+  <form id="login-form" class="panel">
+    <div class="logo">Wildmark<small>Online</small></div>
     <input id="name" placeholder="Name" maxlength="14" autocomplete="username" required>
     <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
     <div id="looks"></div>
@@ -50,14 +82,18 @@
       </select>
       <input id="server-addr" class="hidden" placeholder="Server address, e.g. play.example.com:3000">
     </div>
-    <button type="submit">Play</button>
+    <button type="submit" class="primary">Enter the Wildmark</button>
     <div id="login-error"></div>
+    <div class="login-hint">A new name creates a new character.</div>
   </form>
 </div>
+
 <div id="menu" class="hidden">
-  <div class="menu-box">
-    <h1>Wildmark</h1>
-    <button id="menu-resume">Resume</button>
+  <div class="panel menu-box">
+    <div class="logo small">Wildmark</div>
+    <button id="menu-resume" class="primary">Resume</button>
+    <label>Music <input id="vol-music" type="range" min="0" max="1" step="0.05"></label>
+    <label>Sound <input id="vol-sfx" type="range" min="0" max="1" step="0.05"></label>
     <button id="menu-fullscreen" class="desktop-only">Toggle fullscreen (F11)</button>
     <button id="menu-logout">Log out</button>
     <button id="menu-quit" class="desktop-only">Quit to desktop</button>

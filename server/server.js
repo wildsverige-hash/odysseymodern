@@ -43,6 +43,9 @@ let nextId = 1;
 const newId = (p) => `${p}${nextId++}`;
 const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+const DAY_MS = 12 * 60 * 1000;          // one in-game day = 12 real minutes
+const weather = { rain: false, until: Date.now() + 4 * 60 * 1000 };
+for (const map of Object.values(maps)) for (const n of map.npcs) { n.home = { x: n.x, y: n.y }; n.dir = 'down'; n.moveTick = rand(0, 30); }
 
 function occupied(mapId, x, y, ignore) {
   for (const p of players.values()) if (p !== ignore && p.map === mapId && p.x === x && p.y === y && !p.dead) return true;
@@ -106,7 +109,7 @@ function stats(p) {
 function mapPayload(mapId) {
   const m = maps[mapId];
   return { t: 'map', id: m.id, name: m.name, w: m.w, h: m.h, tiles: m.tiles, buildings: m.buildings,
-    npcs: m.npcs.map(({ id, name, x, y, look }) => ({ id, name, x, y, look })) };
+    npcs: m.npcs.map(({ id, name, x, y, look, dir }) => ({ id, name, x, y, look, dir })) };
 }
 
 function persist(p) {
@@ -155,6 +158,7 @@ function killPlayer(p, killerName) {
 function killMonster(mon, killer) {
   const def = MONSTERS[mon.kind];
   mon.dead = true;
+  broadcast({ t: 'fx', kind: 'death', x: mon.x, y: mon.y, mkind: mon.kind, id: mon.id, dir: mon.dir }, mon.map);
   mon.respawnAt = Date.now() + def.respawn * 1000;
   gainXp(killer, def.xp);
   const gold = rand(def.gold[0], def.gold[1]);
@@ -187,7 +191,8 @@ function handle(p, msg) {
       if (portal) changeMap(p, portal.to, portal.tx, portal.ty);
       for (const d of drops.values()) {
         if (d.map === p.map && d.x === p.x && d.y === p.y) {
-          if (d.kind === 'gold') { p.gold += d.amount; sys(p, `+${d.amount} gold`, '#ffd700'); }
+          broadcast({ t: 'fx', kind: 'pickup', id: p.id, x: d.x, y: d.y, item: d.kind, amount: d.amount }, p.map);
+          if (d.kind === 'gold') p.gold += d.amount;
           else if (ITEMS[d.kind].type === 'consumable') { p.inv[d.kind] = (p.inv[d.kind] || 0) + d.amount; sys(p, `You picked up ${ITEMS[d.kind].name}.`); }
           else { p.inv[d.kind] = (p.inv[d.kind] || 0) + 1; sys(p, `You found ${ITEMS[d.kind].name}! Click it in your bag to equip.`, '#ff9cf0'); }
           drops.delete(d.id);
@@ -212,7 +217,7 @@ function handle(p, msg) {
         if (crit) dmg *= 2;
         mon.hp -= dmg;
         mon.target = p.id;
-        broadcast({ t: 'fx', kind: 'dmg', x: tx, y: ty, value: dmg, crit, color: crit ? '#ffea00' : '#ffffff' }, p.map);
+        broadcast({ t: 'fx', kind: 'dmg', x: tx, y: ty, value: dmg, crit, color: crit ? '#ffea00' : '#ffffff', target: mon.id, src: p.id, mkind: mon.kind }, p.map);
         if (mon.hp <= 0) killMonster(mon, p);
         break;
       }
@@ -226,7 +231,7 @@ function handle(p, msg) {
         p.lastPotion = now;
         p.inv[msg.item]--;
         p.hp = Math.min(maxHp(p), p.hp + item.heal);
-        broadcast({ t: 'fx', kind: 'dmg', x: p.x, y: p.y, value: `+${item.heal}`, color: '#7dff9b' }, p.map);
+        broadcast({ t: 'fx', kind: 'heal', x: p.x, y: p.y, value: `+${item.heal}`, color: '#7dff9b', target: p.id }, p.map);
       } else if (item.type === 'weapon' || item.type === 'armor') {
         const slot = item.type;
         const old = p[slot];
@@ -244,7 +249,10 @@ function handle(p, msg) {
       const npc = maps[p.map].npcs.find((n) => n.x === tx && n.y === ty)
         || maps[p.map].npcs.find((n) => Math.abs(n.x - p.x) + Math.abs(n.y - p.y) === 1);
       if (!npc) return;
-      send(p, { t: 'chat', from: npc.name, text: npc.greet, color: '#c9f' });
+      const line = npc.lines ? npc.lines[rand(0, npc.lines.length - 1)] : npc.greet;
+      npc.dir = tx === npc.x && ty === npc.y ? ({ up: 'down', down: 'up', left: 'right', right: 'left' })[p.dir] : npc.dir;
+      npc.talkUntil = now + 4000;
+      broadcast({ t: 'chat', from: npc.name, text: line, color: '#d7b8ff', id: npc.id }, p.map);
       if (npc.shop) {
         p.shopNpc = npc.id;
         send(p, { t: 'shop', npc: npc.name, items: SHOPS[npc.shop].map((k) => ({ key: k, ...ITEMS[k] })) });
@@ -359,7 +367,7 @@ every(() => {
           mon.atkCd = 10;
           const dmg = Math.max(1, def.atk - defOf(target) + rand(-2, 2));
           target.hp -= dmg;
-          broadcast({ t: 'fx', kind: 'dmg', x: target.x, y: target.y, value: dmg, color: '#ff5b5b' }, mon.map);
+          broadcast({ t: 'fx', kind: 'dmg', x: target.x, y: target.y, value: dmg, color: '#ff5b5b', target: target.id, src: mon.id }, mon.map);
           broadcast({ t: 'fx', kind: 'swing', id: mon.id, x: target.x, y: target.y }, mon.map);
           if (target.hp <= 0) { target.hp = 0; killPlayer(target, def.name); mon.target = null; }
           send(target, stats(target));
@@ -392,6 +400,27 @@ every(() => {
     }
   }
 
+  // Villagers stroll around town
+  for (const map of Object.values(maps)) for (const n of map.npcs) {
+    if (!n.wander || (n.talkUntil && now < n.talkUntil) || ++n.moveTick < 25) continue;
+    n.moveTick = rand(0, 15);
+    if (Math.random() < 0.35) continue;
+    const dir = Object.keys(DIRS)[rand(0, 3)];
+    const [ox, oy] = DIRS[dir];
+    const nx = n.x + ox, ny = n.y + oy;
+    n.dir = dir;
+    if (Math.abs(nx - n.home.x) + Math.abs(ny - n.home.y) > n.wander) continue;
+    const tile = map.tiles[ny * map.w + nx];
+    if (walkable(map, nx, ny) && tile !== T.DOOR && !occupied(map.id, nx, ny)) { n.x = nx; n.y = ny; }
+  }
+
+  // Weather changes every few minutes
+  if (now > weather.until) {
+    weather.rain = !weather.rain && Math.random() < 0.6;
+    weather.until = now + (weather.rain ? rand(90, 180) : rand(240, 480)) * 1000;
+    broadcast({ t: 'weather', rain: weather.rain });
+  }
+
   // Slow health regeneration
   if (tick % 30 === 0) {
     for (const p of players.values()) {
@@ -409,6 +438,8 @@ every(() => {
       players: ps.map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, dir: p.dir, look: p.look, hp: p.hp, maxHp: maxHp(p), level: p.level, dead: p.dead, weapon: p.weapon, armor: p.armor })),
       monsters: [...monsters.values()].filter((m) => m.map === mapId && !m.dead).map((m) => ({ id: m.id, kind: m.kind, name: m.name, x: m.x, y: m.y, dir: m.dir, hp: m.hp, maxHp: m.maxHp })),
       drops: [...drops.values()].filter((d) => d.map === mapId).map(({ id, x, y, kind }) => ({ id, x, y, kind })),
+      npcs: maps[mapId].npcs.map(({ id, x, y, dir }) => ({ id, x, y, dir })),
+      online: players.size,
     });
     for (const p of ps) if (p.ws.readyState === 1) p.ws.send(snap);
   }
@@ -416,7 +447,7 @@ every(() => {
 }, TICK_MS);
 
 // ---------- HTTP + WebSocket ----------
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.txt': 'text/plain' };
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent((req.url || '/').split('?')[0]);
   const file = path.normalize(path.join(CLIENT_DIR, url === '/' ? 'index.html' : url));
@@ -435,12 +466,17 @@ wss.on('connection', (ws) => {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
     if (!player) {
+      if (msg.t === 'preview') {
+        ws.send(JSON.stringify({ t: 'clock', serverTime: Date.now(), dayMs: DAY_MS, rain: weather.rain }));
+        ws.send(JSON.stringify(mapPayload('overworld')));
+        return;
+      }
       if (msg.t !== 'login') return;
       const res = login(ws, msg);
       if (res.error) return ws.send(JSON.stringify({ t: 'loginError', error: res.error }));
       player = res.player;
       players.set(player.id, player);
-      send(player, { t: 'welcome', id: player.id, name: player.name });
+      send(player, { t: 'welcome', id: player.id, name: player.name, serverTime: Date.now(), dayMs: DAY_MS, rain: weather.rain, online: players.size });
       send(player, mapPayload(player.map));
       send(player, stats(player));
       sys(player, `Welcome to Wildmark, ${player.name}! Type /help for commands.`, '#9fd3ff');
