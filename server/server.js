@@ -4,8 +4,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { buildWorld, walkable, T } from './world.js';
-import { MONSTERS, ITEMS, SHOPS, xpForLevel } from './data.js';
+import { buildWorld, walkable, inSafeZone, T } from './world.js';
+import { MONSTERS, ITEMS, SHOPS, QUESTS, xpForLevel } from './data.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -46,6 +46,11 @@ const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const DAY_MS = 12 * 60 * 1000;          // one in-game day = 12 real minutes
 const weather = { rain: false, until: Date.now() + 4 * 60 * 1000 };
 for (const map of Object.values(maps)) for (const n of map.npcs) { n.home = { x: n.x, y: n.y }; n.dir = 'down'; n.moveTick = rand(0, 30); }
+const WORLD_VERSION = 2;   // bump when the map layout changes so old saves start in town
+const NPC_NAMES = {};
+for (const map of Object.values(maps)) for (const n of map.npcs) NPC_NAMES[n.id] = n.name;
+const QUEST_BY_ID = Object.fromEntries(QUESTS.map((q) => [q.id, q]));
+const CHEST_COOLDOWN = 10 * 60 * 1000;
 
 function occupied(mapId, x, y, ignore) {
   for (const p of players.values()) if (p !== ignore && p.map === mapId && p.x === x && p.y === y && !p.dead) return true;
@@ -58,7 +63,7 @@ function spawnMonster(mon) {
   const map = maps[mon.map];
   for (let i = 0; i < 200; i++) {
     const x = rand(mon.zone.x0, mon.zone.x1), y = rand(mon.zone.y0, mon.zone.y1);
-    if (walkable(map, x, y) && !occupied(mon.map, x, y) && map.tiles[y * map.w + x] !== T.DOOR) {
+    if (walkable(map, x, y) && !occupied(mon.map, x, y) && !inSafeZone(map, x, y) && map.tiles[y * map.w + x] !== T.DOOR) {
       Object.assign(mon, { x, y, hp: mon.maxHp, dead: false, target: null, dir: 'down' });
       return;
     }
@@ -82,11 +87,16 @@ for (const map of Object.values(maps)) {
 
 // ---------- Players ----------
 function defaultChar(look) {
-  const s = maps.overworld.respawn;
+  const s = maps.overworld.respawns[0];
   return {
     look, map: 'overworld', x: s.x, y: s.y, dir: 'down', level: 1, xp: 0, gold: 15,
-    hp: 50, inv: { potion: 3 }, weapon: 'stick', armor: 'cloth',
+    hp: 50, inv: { potion: 3 }, weapon: 'stick', armor: 'cloth', quests: {}, chests: {}, wv: WORLD_VERSION,
   };
+}
+function nearestRespawn(map, x, y) {
+  let best = map.respawns[0], bd = Infinity;
+  for (const r of map.respawns) { const d = Math.abs(r.x - x) + Math.abs(r.y - y); if (d < bd) { bd = d; best = r; } }
+  return best;
 }
 const maxHp = (p) => 40 + p.level * 10;
 const atkOf = (p) => 3 + p.level * 2 + ITEMS[p.weapon].atk;
@@ -103,12 +113,77 @@ function stats(p) {
   return {
     t: 'stats', hp: p.hp, maxHp: maxHp(p), level: p.level, xp: p.xp, xpNext: xpForLevel(p.level),
     gold: p.gold, inv: p.inv, weapon: p.weapon, armor: p.armor, atk: atkOf(p), def: defOf(p),
+    ...questInfo(p),
   };
+}
+
+// ---------- Quests ----------
+const questNeed = (q) => (q.type === 'kill' ? q.count : 1);
+const turninOf = (q) => q.turnin || q.giver;
+function questOffers(p, npcId) {
+  return QUESTS.filter((q) => q.giver === npcId && !p.quests[q.id] && p.level >= q.level && (!q.requires || p.quests[q.requires]?.state === 'done'));
+}
+function questReady(q, s) { return s.state === 'active' && (q.type === 'talk' || s.progress >= questNeed(q)); }
+function questInfo(p) {
+  const active = [], turnins = new Set(), offers = new Set();
+  for (const [id, s] of Object.entries(p.quests)) {
+    const q = QUEST_BY_ID[id];
+    if (!q || s.state !== 'active') continue;
+    const ready = questReady(q, s);
+    if (ready) turnins.add(turninOf(q));
+    active.push({ id, title: q.title, progress: s.progress, need: questNeed(q), ready, type: q.type,
+      target: q.type === 'kill' ? MONSTERS[q.target].name : null, turnin: NPC_NAMES[turninOf(q)] });
+  }
+  for (const q of QUESTS) if (questOffers(p, q.giver).includes(q)) offers.add(q.giver);
+  return { quests: active, offers: [...offers], turnins: [...turnins] };
+}
+function questView(q) {
+  const items = Object.entries(q.rewards.items || {}).map(([k, n]) => (n > 1 ? `${n}× ${ITEMS[k].name}` : ITEMS[k].name));
+  return {
+    id: q.id, title: q.title,
+    objective: q.type === 'kill' ? `Defeat ${q.count > 1 ? `${q.count} ` : ''}${MONSTERS[q.target].name}${q.count > 1 ? 's' : ''}` : `Speak to ${NPC_NAMES[q.turnin]}`,
+    rewards: { xp: q.rewards.xp, gold: q.rewards.gold, items },
+  };
+}
+function questKill(p, kind) {
+  for (const [id, s] of Object.entries(p.quests)) {
+    const q = QUEST_BY_ID[id];
+    if (!q || s.state !== 'active' || q.type !== 'kill' || q.target !== kind || s.progress >= q.count) continue;
+    s.progress++;
+    if (s.progress >= q.count) sys(p, `${q.title}: objective complete! Return to ${NPC_NAMES[turninOf(q)]}.`, '#ffe680');
+  }
+}
+
+// ---------- Chests ----------
+const CHEST_LOOT = {
+  1: { gold: [10, 25], items: [['potion', 2, 1]], rare: [['dagger', 0.25], ['leather', 0.2]] },
+  2: { gold: [25, 60], items: [['potion', 3, 1], ['bigpotion', 1, 0.5]], rare: [['saber', 0.12], ['chain', 0.12], ['ironsword', 0.15]] },
+  3: { gold: [60, 140], items: [['bigpotion', 2, 1], ['elixir', 1, 0.3]], rare: [['steelaxe', 0.15], ['plate', 0.08], ['cutlass', 0.06]] },
+  4: { gold: [150, 320], items: [['elixir', 2, 1], ['bigpotion', 2, 1]], rare: [['furcoat', 0.15], ['cutlass', 0.12], ['runeblade', 0.06]] },
+};
+function openChest(p, map, x, y) {
+  const chest = map.chests.find((c) => c.x === x && c.y === y);
+  if (!chest) return;
+  const key = `${map.id}:${x},${y}`, now = Date.now();
+  if (now - (p.chests[key] || 0) < CHEST_COOLDOWN) {
+    const mins = Math.ceil((CHEST_COOLDOWN - (now - p.chests[key])) / 60000);
+    return sys(p, `The chest is empty. It refills in about ${mins} minute${mins > 1 ? 's' : ''}.`, '#c8b890');
+  }
+  p.chests[key] = now;
+  const loot = CHEST_LOOT[chest.tier], got = [];
+  const gold = rand(loot.gold[0], loot.gold[1]);
+  p.gold += gold; got.push(`${gold} gold`);
+  for (const [k, n, chance] of loot.items) if (Math.random() < chance) { p.inv[k] = (p.inv[k] || 0) + n; got.push(n > 1 ? `${n}× ${ITEMS[k].name}` : ITEMS[k].name); }
+  for (const [k, chance] of loot.rare) if (Math.random() < chance) { p.inv[k] = (p.inv[k] || 0) + 1; got.push(ITEMS[k].name); break; }
+  broadcast({ t: 'fx', kind: 'chest', x, y, id: p.id, tier: chest.tier }, map.id);
+  sys(p, `Treasure! You found ${got.join(', ')}.`, '#ffd700');
+  send(p, stats(p));
 }
 
 function mapPayload(mapId) {
   const m = maps[mapId];
-  return { t: 'map', id: m.id, name: m.name, w: m.w, h: m.h, tiles: m.tiles, buildings: m.buildings,
+  return { t: 'map', id: m.id, name: m.name, w: m.w, h: m.h, tiles: m.tiles, buildings: m.buildings, theme: m.theme,
+    regions: m.regions, biomeGrid: m.biomeGrid, biomeRegions: m.biomeRegions,
     npcs: m.npcs.map(({ id, name, x, y, look, dir }) => ({ id, name, x, y, look, dir })) };
 }
 
@@ -117,7 +192,7 @@ function persist(p) {
   if (!acc) return;
   acc.char = {
     look: p.look, map: p.map, x: p.x, y: p.y, dir: p.dir, level: p.level, xp: p.xp, gold: p.gold,
-    hp: p.hp, inv: p.inv, weapon: p.weapon, armor: p.armor,
+    hp: p.hp, inv: p.inv, weapon: p.weapon, armor: p.armor, quests: p.quests, chests: p.chests, wv: WORLD_VERSION,
   };
   accountsDirty = true;
 }
@@ -148,9 +223,8 @@ function killPlayer(p, killerName) {
     if (!players.has(p.id)) return;
     p.dead = false;
     p.hp = maxHp(p);
-    const map = maps.overworld;
-    if (p.map !== 'overworld') changeMap(p, 'overworld', map.respawn.x, map.respawn.y);
-    else { p.x = map.respawn.x; p.y = map.respawn.y; }
+    const r = nearestRespawn(maps[p.map], p.x, p.y);
+    p.x = r.x; p.y = r.y;
     send(p, stats(p));
   }, 3000);
 }
@@ -161,14 +235,12 @@ function killMonster(mon, killer) {
   broadcast({ t: 'fx', kind: 'death', x: mon.x, y: mon.y, mkind: mon.kind, id: mon.id, dir: mon.dir }, mon.map);
   mon.respawnAt = Date.now() + def.respawn * 1000;
   gainXp(killer, def.xp);
+  questKill(killer, mon.kind);
   const gold = rand(def.gold[0], def.gold[1]);
-  const id = newId('d');
-  drops.set(id, { id, map: mon.map, x: mon.x, y: mon.y, kind: 'gold', amount: gold, expires: Date.now() + 60000 });
-  if (Math.random() < (def.boss ? 1 : 0.15)) {
-    const did = newId('d');
-    const kind = def.boss ? 'runeblade' : (mon.kind === 'skeleton' ? 'bigpotion' : 'potion');
-    drops.set(did, { id: did, map: mon.map, x: mon.x, y: mon.y, kind, amount: 1, expires: Date.now() + 60000 });
-  }
+  const drop = (kind, amount) => { const id = newId('d'); drops.set(id, { id, map: mon.map, x: mon.x, y: mon.y, kind, amount, expires: Date.now() + 90000 }); };
+  drop('gold', gold);
+  if (def.drop && Math.random() < def.drop[1]) drop(def.drop[0], 1);
+  else if (Math.random() < 0.12) drop(def.xp >= 100 ? 'elixir' : def.xp >= 30 ? 'bigpotion' : 'potion', 1);
   if (def.boss) broadcast({ t: 'chat', from: null, text: `${killer.name} has defeated ${def.name}!`, color: '#ff9cf0' });
   send(killer, stats(killer));
 }
@@ -246,16 +318,61 @@ function handle(p, msg) {
     }
     case 'interact': {
       const [tx, ty] = facing(p);
-      const npc = maps[p.map].npcs.find((n) => n.x === tx && n.y === ty)
-        || maps[p.map].npcs.find((n) => Math.abs(n.x - p.x) + Math.abs(n.y - p.y) === 1);
+      const map = maps[p.map];
+      const tile = map.tiles[ty * map.w + tx];
+      if (tile === T.SIGN) {
+        const sign = map.signs.find((g) => g.x === tx && g.y === ty);
+        if (sign) send(p, { t: 'dialog', npc: 'Signpost', text: sign.text });
+        return;
+      }
+      if (tile === T.CHEST) return openChest(p, map, tx, ty);
+      const npc = map.npcs.find((n) => n.x === tx && n.y === ty)
+        || map.npcs.find((n) => Math.abs(n.x - p.x) + Math.abs(n.y - p.y) === 1);
       if (!npc) return;
-      const line = npc.lines ? npc.lines[rand(0, npc.lines.length - 1)] : npc.greet;
-      npc.dir = tx === npc.x && ty === npc.y ? ({ up: 'down', down: 'up', left: 'right', right: 'left' })[p.dir] : npc.dir;
+      npc.dir = ({ up: 'down', down: 'up', left: 'right', right: 'left' })[p.dir];
       npc.talkUntil = now + 4000;
+      p.dialogNpc = npc.id;
+      const ready = Object.entries(p.quests).map(([id, s]) => [QUEST_BY_ID[id], s]).find(([q, s]) => q && turninOf(q) === npc.id && questReady(q, s));
+      if (ready) return send(p, { t: 'dialog', npc: npc.name, npcId: npc.id, text: ready[0].done, quest: questView(ready[0]), mode: 'turnin', shop: !!npc.shop });
+      const offer = questOffers(p, npc.id)[0];
+      if (offer) return send(p, { t: 'dialog', npc: npc.name, npcId: npc.id, text: offer.text, quest: questView(offer), mode: 'offer', shop: !!npc.shop });
+      const pending = Object.entries(p.quests).map(([id, s]) => [QUEST_BY_ID[id], s]).find(([q, s]) => q && q.giver === npc.id && s.state === 'active');
+      if (pending && !npc.shop) {
+        const [q, s] = pending;
+        return send(p, { t: 'dialog', npc: npc.name, npcId: npc.id, text: q.type === 'kill' ? `How goes it? You have defeated ${s.progress} of ${q.count}.` : `Have you spoken to ${NPC_NAMES[q.turnin]} yet?`, quest: questView(q), mode: 'progress' });
+      }
+      const line = npc.lines ? npc.lines[rand(0, npc.lines.length - 1)] : npc.greet;
       broadcast({ t: 'chat', from: npc.name, text: line, color: '#d7b8ff', id: npc.id }, p.map);
       if (npc.shop) {
         p.shopNpc = npc.id;
         send(p, { t: 'shop', npc: npc.name, items: SHOPS[npc.shop].map((k) => ({ key: k, ...ITEMS[k] })) });
+      }
+      return;
+    }
+    case 'trade': {
+      const npc = maps[p.map].npcs.find((n) => n.id === p.dialogNpc);
+      if (!npc || !npc.shop || Math.abs(npc.x - p.x) + Math.abs(npc.y - p.y) > 2) return;
+      p.shopNpc = npc.id;
+      send(p, { t: 'shop', npc: npc.name, items: SHOPS[npc.shop].map((k) => ({ key: k, ...ITEMS[k] })) });
+      return;
+    }
+    case 'quest': {
+      const q = QUEST_BY_ID[msg.id];
+      const npc = maps[p.map].npcs.find((n) => n.id === p.dialogNpc);
+      if (!q || !npc || Math.abs(npc.x - p.x) + Math.abs(npc.y - p.y) > 2) return;
+      if (msg.action === 'accept' && questOffers(p, npc.id).includes(q)) {
+        p.quests[q.id] = { state: 'active', progress: 0 };
+        sys(p, `New quest: ${q.title}`, '#ffe680');
+        send(p, { t: 'fx', kind: 'questAccept', x: p.x, y: p.y, title: q.title });
+        send(p, stats(p));
+      } else if (msg.action === 'complete' && turninOf(q) === npc.id && p.quests[q.id] && questReady(q, p.quests[q.id])) {
+        p.quests[q.id] = { state: 'done', progress: questNeed(q) };
+        p.gold += q.rewards.gold;
+        for (const [k, n] of Object.entries(q.rewards.items || {})) p.inv[k] = (p.inv[k] || 0) + n;
+        gainXp(p, q.rewards.xp);
+        sys(p, `Quest complete: ${q.title}! +${q.rewards.xp} XP, +${q.rewards.gold} gold`, '#7dff9b');
+        broadcast({ t: 'fx', kind: 'questDone', x: p.x, y: p.y, id: p.id, title: q.title }, p.map);
+        send(p, stats(p));
       }
       return;
     }
@@ -334,7 +451,8 @@ function login(ws, msg) {
     id: newId('p'), ws, name: acc.name, ...structuredClone(c),
     dead: false, lastMove: 0, lastAttack: 0, lastChat: 0, lastPotion: 0, regen: 0,
   };
-  if (!maps[p.map] || !walkable(maps[p.map], p.x, p.y)) Object.assign(p, { map: 'overworld', ...maps.overworld.respawn });
+  p.quests = p.quests || {}; p.chests = p.chests || {};
+  if (c.wv !== WORLD_VERSION || !maps[p.map] || !walkable(maps[p.map], p.x, p.y)) Object.assign(p, { map: 'overworld', ...maps.overworld.respawns[0] });
   return { player: p };
 }
 
@@ -353,7 +471,7 @@ every(() => {
       target = null; mon.target = null;
       let best = def.aggro + 1;
       for (const p of players.values()) {
-        if (p.dead || p.map !== mon.map) continue;
+        if (p.dead || p.map !== mon.map || inSafeZone(maps[mon.map], p.x, p.y)) continue;
         const d = Math.abs(p.x - mon.x) + Math.abs(p.y - mon.y);
         if (d < best && (mon.kind !== 'slime' || d <= 2)) { best = d; target = p; }
       }
@@ -395,7 +513,7 @@ every(() => {
     const z = mon.zone;
     const inZone = target || (nx >= z.x0 - 2 && nx <= z.x1 + 2 && ny >= z.y0 - 2 && ny <= z.y1 + 2);
     const tile = map.tiles[ny * map.w + nx];
-    if (inZone && walkable(map, nx, ny) && !occupied(mon.map, nx, ny, mon) && tile !== T.DOOR && tile !== T.STAIRS_UP && tile !== T.STAIRS_DOWN && !(map.id === 'overworld' && nx >= 20 && nx <= 41 && ny >= 18 && ny <= 37)) {
+    if (inZone && walkable(map, nx, ny) && !occupied(mon.map, nx, ny, mon) && tile !== T.DOOR && tile !== T.STAIRS_UP && tile !== T.STAIRS_DOWN && !inSafeZone(map, nx, ny)) {
       mon.x = nx; mon.y = ny;
     }
   }
@@ -429,19 +547,26 @@ every(() => {
   }
   for (const d of drops.values()) if (now > d.expires) drops.delete(d.id);
 
-  // Snapshots per map
+  // Snapshots per player: only what is near them (interest management)
+  const VIEW = 24;
+  const near = (a, b) => Math.abs(a.x - b.x) <= VIEW && Math.abs(a.y - b.y) <= VIEW;
   for (const mapId of Object.keys(maps)) {
     const ps = [...players.values()].filter((p) => p.map === mapId);
     if (!ps.length) continue;
-    const snap = JSON.stringify({
-      t: 'snap',
-      players: ps.map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, dir: p.dir, look: p.look, hp: p.hp, maxHp: maxHp(p), level: p.level, dead: p.dead, weapon: p.weapon, armor: p.armor })),
-      monsters: [...monsters.values()].filter((m) => m.map === mapId && !m.dead).map((m) => ({ id: m.id, kind: m.kind, name: m.name, x: m.x, y: m.y, dir: m.dir, hp: m.hp, maxHp: m.maxHp })),
-      drops: [...drops.values()].filter((d) => d.map === mapId).map(({ id, x, y, kind }) => ({ id, x, y, kind })),
-      npcs: maps[mapId].npcs.map(({ id, x, y, dir }) => ({ id, x, y, dir })),
-      online: players.size,
-    });
-    for (const p of ps) if (p.ws.readyState === 1) p.ws.send(snap);
+    const allP = ps.map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, dir: p.dir, look: p.look, hp: p.hp, maxHp: maxHp(p), level: p.level, dead: p.dead, weapon: p.weapon, armor: p.armor }));
+    const allM = [...monsters.values()].filter((m) => m.map === mapId && !m.dead).map((m) => ({ id: m.id, kind: m.kind, name: m.name, x: m.x, y: m.y, dir: m.dir, hp: m.hp, maxHp: m.maxHp }));
+    const allD = [...drops.values()].filter((d) => d.map === mapId).map(({ id, x, y, kind }) => ({ id, x, y, kind }));
+    const npcs = maps[mapId].npcs.map(({ id, x, y, dir }) => ({ id, x, y, dir }));
+    for (const p of ps) {
+      if (p.ws.readyState !== 1) continue;
+      p.ws.send(JSON.stringify({
+        t: 'snap',
+        players: allP.filter((o) => near(o, p)),
+        monsters: allM.filter((o) => near(o, p)),
+        drops: allD.filter((o) => near(o, p)),
+        npcs, online: players.size,
+      }));
+    }
   }
   if (tick % 50 === 0) for (const p of players.values()) persist(p);
 }, TICK_MS);

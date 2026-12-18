@@ -5,6 +5,8 @@ export const T = {
   BRIDGE: 8, ROCK: 9, CAVE_FLOOR: 10, CAVE_WALL: 11, STAIRS_DOWN: 12, STAIRS_UP: 13,
   WELL: 14, FIRE: 15, ROOF: 16, DOOR: 17, DEAD_TREE: 18, BUSH: 19,
   LANTERN: 20, BARREL: 21, CRATE: 22, TORCH: 23,
+  SNOW: 24, SNOW_TREE: 25, ICE: 26, SWAMP: 27, MURK: 28, REEDS: 29, SWAMP_TREE: 30,
+  RUIN_FLOOR: 31, RUIN_WALL: 32, PALM: 33, CHEST: 34, SIGN: 35,
 };
 const OUTLINE = '#120d08';
 
@@ -50,6 +52,40 @@ function sand(ctx, v) {
   for (let i = 0; i < 30; i++) px(ctx, hash(i, v, 16) < 0.5 ? '#bda067' : '#dcc795', hash(i, v, 17) * 31, hash(v, i, 18) * 31, 1, 1);
 }
 
+function snow(ctx, v) {
+  px(ctx, '#dfe8f0', 0, 0, TS, TS);
+  for (let i = 0; i < 24; i++) { ctx.globalAlpha = 0.7; px(ctx, hash(i, v, 70) < 0.5 ? '#c8d4e2' : '#f4f8fc', hash(i, v, 71) * 29, hash(v, i, 72) * 30, 4, 2); }
+  ctx.globalAlpha = 1;
+  for (let i = 0; i < 6; i++) px(ctx, '#ffffff', hash(i, v, 73) * 31, hash(v, i, 74) * 31, 1, 1);
+  for (let i = 0; i < 2; i++) { const x = hash(i, v, 75) * 24, y = hash(v, i, 76) * 26; px(ctx, '#b4c2d4', x, y + 2, 7, 1); px(ctx, '#ffffff', x + 1, y, 5, 2); }
+}
+function ice(ctx, v) {
+  px(ctx, '#9cc8e4', 0, 0, TS, TS);
+  for (let i = 0; i < 10; i++) { ctx.globalAlpha = 0.5; px(ctx, hash(i, v, 77) < 0.5 ? '#88b8d8' : '#b8dcf0', hash(i, v, 78) * 26, hash(v, i, 79) * 28, 6, 3); }
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = '#e8f6ff'; ctx.lineWidth = 1; ctx.beginPath();
+  const a = hash(v, 1, 80) * 32; ctx.moveTo(a, 0); ctx.lineTo(a + 6, 12); ctx.lineTo(a - 3, 22); ctx.lineTo(a + 4, 32); ctx.stroke();
+  px(ctx, '#ffffff', 5 + v * 3, 6, 4, 1); px(ctx, '#ffffff', 6 + v * 3, 7, 2, 1);
+}
+function swamp(ctx, v) {
+  px(ctx, '#3e4a26', 0, 0, TS, TS);
+  for (let i = 0; i < 28; i++) { ctx.globalAlpha = 0.6; px(ctx, hash(i, v, 81) < 0.5 ? '#333e1e' : '#4c5a2e', hash(i, v, 82) * 30, hash(v, i, 83) * 30, 3, 3); }
+  ctx.globalAlpha = 1;
+  for (let i = 0; i < 2; i++) { const x = 3 + hash(i, v, 84) * 22, y = 3 + hash(v, i, 85) * 22; ellipse(ctx, '#2a3218', x + 3, y + 2, 4, 2); ellipse(ctx, '#45542c', x + 2, y + 1, 2, 1); }
+  for (let i = 0; i < 12; i++) { const x = hash(i, v, 86) * 31, y = hash(v, i, 87) * 29; px(ctx, '#29331a', x, y + 1, 1, 3); px(ctx, '#5f6e36', x, y, 1, 2); }
+}
+function ruinFloor(ctx, v) {
+  px(ctx, '#5e5a52', 0, 0, TS, TS);
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) {
+    const off = r % 2 ? 8 : 0, x = (c * 16 + off) % 32, y = r * 8;
+    const sh = hash(r, c + v, 88);
+    px(ctx, sh < 0.3 ? '#6e6a60' : sh < 0.7 ? '#66625a' : '#57534b', x + 1, y + 1, 14, 6);
+    px(ctx, '#7c786e', x + 1, y + 1, 14, 1);
+  }
+  for (let i = 0; i < 5; i++) { const x = hash(i, v, 89) * 28, y = hash(v, i, 90) * 28; px(ctx, '#4f6a32', x, y, 3, 2); px(ctx, '#6a8a40', x + 1, y, 1, 1); }
+  if (v % 3 === 0) { ctx.strokeStyle = '#3e3a34'; ctx.beginPath(); ctx.moveTo(6, 4); ctx.lineTo(12, 14); ctx.lineTo(9, 24); ctx.stroke(); }
+}
+
 const tileCache = new Map();
 function cached(key, fn) {
   let c = tileCache.get(key);
@@ -63,6 +99,11 @@ function groundImage(t, v) {
       case T.DIRT: case T.DOOR: case T.WELL: case T.STAIRS_DOWN: dirt(ctx, v); break;
       case T.SAND: sand(ctx, v); break;
       case T.CAVE_FLOOR: case T.STAIRS_UP: caveFloor(ctx, v); break;
+      case T.SNOW: case T.SNOW_TREE: snow(ctx, v); break;
+      case T.ICE: ice(ctx, v); break;
+      case T.SWAMP: case T.REEDS: case T.SWAMP_TREE: swamp(ctx, v); break;
+      case T.RUIN_FLOOR: ruinFloor(ctx, v); break;
+      case T.PALM: sand(ctx, v); break;
       default: grass(ctx, v);
     }
   });
@@ -108,6 +149,13 @@ function propImage(t, v) {
         for (let a = 0; a < 9; a++) { const x = 16 + Math.cos(a * 0.7) * 10, y = 23 + Math.sin(a * 0.7) * 4; circle(ctx, OUTLINE, x, y, 3); circle(ctx, '#7a746c', x, y, 2.3); }
         px(ctx, '#3a2414', 8, 20, 16, 3); px(ctx, '#5a3a1e', 10, 18, 12, 3);
         break;
+      case T.REEDS:
+        for (let i = 0; i < 9; i++) {
+          const rx = 3 + hash(i, v, 91) * 25, ry = 10 + hash(v, i, 92) * 14, h = 8 + hash(i, i, v) * 10;
+          px(ctx, '#2a3418', rx + 1, ry - h + 1, 1, h);
+          px(ctx, i % 2 ? '#7a8a3e' : '#5e7030', rx, ry - h, 1, h);
+          if (i % 3 === 0) { px(ctx, '#4a2e18', rx - 1, ry - h - 3, 3, 5); px(ctx, '#6a4426', rx - 1, ry - h - 3, 1, 4); }
+        } break;
       case T.STAIRS_DOWN:
         px(ctx, OUTLINE, 3, 2, 26, 28);
         for (let i = 0; i < 5; i++) { const c = 70 - i * 13; px(ctx, `rgb(${c + 20},${c + 12},${c})`, 4, 3 + i * 5, 24, 4); px(ctx, `rgb(${c - 10},${c - 14},${c - 18})`, 4, 7 + i * 5, 24, 1); }
@@ -132,6 +180,24 @@ function caveWallImage(v, faceBelow) {
   });
 }
 
+function ruinWallImage(v, faceBelow, crypt) {
+  return cached(`rw${v}:${faceBelow}:${crypt}`, (ctx) => {
+    const top = crypt ? '#2c2a30' : '#4a463e', face = crypt ? '#4a4652' : '#7a746a', faceDk = crypt ? '#34303a' : '#5e594f', hi = crypt ? '#5e5a68' : '#958e82';
+    px(ctx, top, 0, 0, TS, TS);
+    for (let i = 0; i < 5; i++) { const x = hash(i, v, 93) * 26, y = hash(v, i, 94) * 18; px(ctx, crypt ? '#38343e' : '#57524a', x, y, 7, 4); }
+    if (faceBelow) {
+      px(ctx, face, 0, 12, TS, 20);
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+        const x = c * 11 + (r % 2 ? -5 : 0), y = 13 + r * 6;
+        px(ctx, faceDk, x, y + 5, 11, 1); px(ctx, faceDk, x + 10, y, 1, 6); px(ctx, hi, x + 1, y, 9, 1);
+      }
+      px(ctx, hi, 0, 12, TS, 2); px(ctx, 'rgba(0,0,0,.45)', 0, 30, TS, 2);
+      if (!crypt && v % 2 === 0) { px(ctx, '#3e6a2a', 2 + v * 3, 12, 6, 3); px(ctx, '#4e7e32', 4 + v * 3, 15, 2, 6); }
+      if (crypt && v % 3 === 0) { px(ctx, '#d8d4c4', 14, 19, 4, 3); px(ctx, '#1a1418', 15, 20, 1, 1); px(ctx, '#1a1418', 17, 20, 1, 1); }
+    }
+  });
+}
+
 // Grass fringes that spill over the edges of paths
 function fringe(ctx, sx, sy, side, x, y, color, light) {
   for (let i = 0; i < TS; i += 2) {
@@ -150,33 +216,99 @@ function fringe(ctx, sx, sy, side, x, y, color, light) {
 }
 
 const isGrassy = (t) => t === T.GRASS || t === T.TREE || t === T.FLOWERS || t === T.BUSH || t === T.DEAD_TREE || t === T.ROCK || t === T.FIRE;
-const isWater = (t) => t === T.WATER || t === T.BRIDGE;
+const isSnowy = (t) => t === T.SNOW || t === T.SNOW_TREE;
+const isSwampy = (t) => t === T.SWAMP || t === T.REEDS || t === T.SWAMP_TREE;
+const isWater = (t) => t === T.WATER || t === T.BRIDGE || t === T.MURK;
+// Props that sit on top of whatever ground surrounds them
+const ON_GROUND = new Set([T.CHEST, T.SIGN, T.LANTERN, T.BARREL, T.CRATE]);
+function groundUnder(getTile, x, y) {
+  for (const [dx, dy] of [[0, 1], [-1, 0], [1, 0], [0, -1]]) {
+    const n = getTile(x + dx, y + dy);
+    if (n === T.CAVE_FLOOR || n === T.STAIRS_UP) return T.CAVE_FLOOR;
+    if (n === T.RUIN_FLOOR) return T.RUIN_FLOOR;
+    if (n === T.DIRT || n === T.SAND || n === T.SNOW || n === T.SWAMP || n === T.GRASS || n === T.ICE) return n;
+  }
+  return T.GRASS;
+}
+// Trees, rocks and bushes take the ground of the biome they stand in
+const NATURE = new Set([T.DEAD_TREE, T.ROCK, T.BUSH, T.TREE, T.FIRE]);
+function natureGround(getTile, x, y) {
+  let snowN = 0, swampN = 0, sandN = 0;
+  for (const [dx, dy] of [[0, 1], [-1, 0], [1, 0], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+    const n = getTile(x + dx, y + dy);
+    if (n === T.SNOW || n === T.SNOW_TREE || n === T.ICE) snowN++;
+    else if (n === T.SWAMP || n === T.REEDS || n === T.SWAMP_TREE || n === T.MURK) swampN++;
+    else if (n === T.SAND || n === T.PALM) sandN++;
+  }
+  const best = Math.max(snowN, swampN, sandN);
+  if (best < 3) return T.GRASS;
+  return best === snowN ? T.SNOW : best === swampN ? T.SWAMP : T.SAND;
+}
+export let mapTheme = '';
+export function setMapTheme(t) { mapTheme = t || ''; }
 
 export function drawGround(ctx, getTile, x, y, sx, sy, time) {
   const t = getTile(x, y);
   const v = Math.floor(hash(x, y) * 6);
-  if (t === T.WATER || t === T.BRIDGE) return drawWater(ctx, getTile, x, y, sx, sy, time, t === T.BRIDGE);
+  if (t === T.WATER || t === T.BRIDGE || t === T.MURK) return drawWater(ctx, getTile, x, y, sx, sy, time, t === T.BRIDGE, t === T.MURK);
+  if (t === T.RUIN_WALL) {
+    const b = getTile(x, y + 1);
+    ctx.drawImage(ruinWallImage(v % 3, b !== T.RUIN_WALL && b !== T.TORCH, mapTheme === 'crypt'), sx, sy);
+    return;
+  }
+  if (ON_GROUND.has(t)) { ctx.drawImage(groundImage(groundUnder(getTile, x, y), v), sx, sy); return; }
+  if (NATURE.has(t)) { const g = natureGround(getTile, x, y); if (g !== T.GRASS) { ctx.drawImage(groundImage(g, v), sx, sy); return; } }
   if (t === T.CAVE_WALL || t === T.TORCH) {
-    ctx.drawImage(caveWallImage(v % 3, getTile(x, y + 1) !== T.CAVE_WALL && getTile(x, y + 1) !== T.TORCH), sx, sy);
+    const below = getTile(x, y + 1);
+    if (mapTheme === 'crypt') ctx.drawImage(ruinWallImage(v % 3, below !== T.CAVE_WALL && below !== T.TORCH && below !== T.RUIN_WALL, true), sx, sy);
+    else ctx.drawImage(caveWallImage(v % 3, below !== T.CAVE_WALL && below !== T.TORCH), sx, sy);
     if (t === T.TORCH) {
       px(ctx, OUTLINE, sx + 13, sy + 14, 6, 12); px(ctx, '#5a3a1e', sx + 14, sy + 15, 4, 10); px(ctx, '#8a8278', sx + 12, sy + 13, 8, 3);
-      drawSmallFlame(ctx, sx + 16, sy + 12, time, x * 7 + y);
+      drawSmallFlame(ctx, sx + 16, sy + 12, time, x * 7 + y, mapTheme === 'crypt');
     }
     return;
   }
   if (t === T.ROOF || t === T.WALL) { ctx.drawImage(groundImage(T.DIRT, v), sx, sy); return; }
   ctx.drawImage(groundImage(t, v), sx, sy);
-  if (t === T.DIRT || t === T.SAND || t === T.STAIRS_DOWN || t === T.DOOR || t === T.WELL) {
+  if (t === T.DIRT || t === T.SAND || t === T.STAIRS_DOWN || t === T.DOOR || t === T.WELL || t === T.ICE || t === T.RUIN_FLOOR) {
     const n = [getTile(x, y - 1), getTile(x, y + 1), getTile(x - 1, y), getTile(x + 1, y)];
-    n.forEach((nt, side) => { if (isGrassy(nt)) fringe(ctx, sx, sy, side, x, y, GRASS.base, GRASS.light); });
+    const nxy = [[x, y - 1], [x, y + 1], [x - 1, y], [x + 1, y]];
+    n.forEach((nt, side) => {
+      const k = NATURE.has(nt) ? natureGround(getTile, nxy[side][0], nxy[side][1]) : nt;
+      if (isGrassy(k)) fringe(ctx, sx, sy, side, x, y, GRASS.base, GRASS.light);
+      else if (isSnowy(k)) fringe(ctx, sx, sy, side, x, y, '#dfe8f0', '#ffffff');
+      else if (isSwampy(k)) fringe(ctx, sx, sy, side, x, y, '#3e4a26', '#5f6e36');
+    });
+  }
+  if (t === T.SNOW) {
+    const n = [getTile(x, y - 1), getTile(x, y + 1), getTile(x - 1, y), getTile(x + 1, y)];
+    n.forEach((nt, side) => { if (nt === T.GRASS || nt === T.FLOWERS) fringe(ctx, sx, sy, side, x, y, '#4f8a3a', '#cfe0d0'); });
   }
   if (t === T.CAVE_FLOOR || t === T.STAIRS_UP) {
     if (getTile(x, y - 1) === T.CAVE_WALL) { ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(sx, sy, TS, 6); }
   }
-  if (t === T.FLOWERS || t === T.STAIRS_DOWN || t === T.STAIRS_UP) ctx.drawImage(propImage(t, v), sx, sy);
+  if (t === T.FLOWERS || t === T.STAIRS_DOWN || t === T.STAIRS_UP || t === T.REEDS) ctx.drawImage(propImage(t, v), sx, sy);
 }
 
-function drawWater(ctx, getTile, x, y, sx, sy, time, bridge) {
+function drawWater(ctx, getTile, x, y, sx, sy, time, bridge, murk) {
+  if (murk) {
+    px(ctx, '#2a3a24', sx, sy, TS, TS);
+    for (let i = 0; i < 3; i++) {
+      const wx = (hash(x, y, i) * TS + time * 0.004 * (i + 1)) % (TS - 6), wy = Math.floor(hash(y, x, i) * 28);
+      ctx.globalAlpha = 0.3 + 0.2 * Math.sin(time / 700 + i * 2 + x + y); px(ctx, '#4a5e36', sx + wx, sy + wy, 6, 1); ctx.globalAlpha = 1;
+    }
+    if (hash(x, y, 95) < 0.35) { const lx = sx + 6 + hash(x, y, 96) * 16, ly = sy + 6 + hash(y, x, 97) * 16; ellipse(ctx, '#2e5a22', lx, ly, 5, 3); ellipse(ctx, '#4a8a32', lx - 1, ly - 1, 3.5, 2); }
+    const bub = (time / 900 + hash(x, y, 98) * 10) % 10;
+    if (bub < 1) { ctx.globalAlpha = 1 - bub; circle(ctx, '#7a9a5a', sx + 10 + hash(x, y, 99) * 12, sy + 14, 1 + bub * 2); ctx.globalAlpha = 1; }
+    const n = [getTile(x, y - 1), getTile(x, y + 1), getTile(x - 1, y), getTile(x + 1, y)];
+    n.forEach((nt, side) => {
+      if (isWater(nt)) return;
+      ctx.fillStyle = '#1a2414';
+      if (side === 0) ctx.fillRect(sx, sy, TS, 4); if (side === 1) ctx.fillRect(sx, sy + TS - 3, TS, 3);
+      if (side === 2) ctx.fillRect(sx, sy, 3, TS); if (side === 3) ctx.fillRect(sx + TS - 3, sy, 3, TS);
+    });
+    return;
+  }
   px(ctx, '#1f5486', sx, sy, TS, TS);
   for (let i = 0; i < 4; i++) {
     const wx = (hash(x, y, i) * TS + time * 0.008 * (i + 1)) % (TS - 6);
@@ -240,6 +372,46 @@ function treeImage(kind, v) {
       ctx.strokeStyle = '#8a6a4e'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(30, 76); ctx.lineTo(30, 44); ctx.stroke();
       return;
     }
+    if (kind === 'snowpine') {
+      px(ctx, OUTLINE, 28, 60, 8, 18); px(ctx, '#5a3a20', 29, 60, 6, 17);
+      const layers = [[64, 22], [52, 18], [40, 14], [28, 10]];
+      layers.forEach(([by, hw]) => {
+        ctx.fillStyle = OUTLINE; ctx.beginPath(); ctx.moveTo(32, by - 26); ctx.lineTo(32 + hw + 2, by + 1); ctx.lineTo(32 - hw - 2, by + 1); ctx.fill();
+        ctx.fillStyle = '#1c4a34'; ctx.beginPath(); ctx.moveTo(32, by - 24); ctx.lineTo(32 + hw, by); ctx.lineTo(32 - hw, by); ctx.fill();
+        ctx.fillStyle = '#123626'; ctx.beginPath(); ctx.moveTo(32, by - 24); ctx.lineTo(32 + hw, by); ctx.lineTo(32 + hw / 2, by); ctx.fill();
+        // snow caps
+        ctx.fillStyle = '#eef4fa'; ctx.beginPath(); ctx.moveTo(32, by - 24); ctx.lineTo(32 + hw * 0.55, by - 11); ctx.lineTo(32 + hw * 0.2, by - 9); ctx.lineTo(32 - hw * 0.3, by - 12); ctx.lineTo(32 - hw * 0.6, by - 10); ctx.fill();
+        px(ctx, '#ffffff', 32 - hw + 2, by - 2, hw - 2, 2); px(ctx, '#c8d6e4', 32 + 2, by - 2, hw - 4, 2);
+      });
+      return;
+    }
+    if (kind === 'willow') {
+      px(ctx, OUTLINE, 27, 50, 10, 28); px(ctx, '#3a3020', 28, 50, 8, 27); px(ctx, '#2a2216', 33, 50, 3, 27);
+      px(ctx, OUTLINE, 21, 74, 22, 4); px(ctx, '#3a3020', 22, 74, 20, 3);
+      const blobs = [[32, 26, 16], [18, 34, 12], [46, 34, 12], [32, 38, 13]];
+      for (const [x, y, r] of blobs) circle(ctx, OUTLINE, x, y, r + 1.5);
+      const p = [['#2e3e1e', '#3e5228', '#566a34'], ['#33401c', '#465626', '#62723a'], ['#2a3a22', '#3a4e2c', '#506a3c']][v];
+      for (const [x, y, r] of blobs) circle(ctx, p[0], x, y, r);
+      for (const [x, y, r] of blobs) circle(ctx, p[1], x - 2, y - 2, r * 0.7);
+      // hanging strands of moss
+      for (let i = 0; i < 14; i++) { const hx = 8 + hash(i, v, 66) * 48, hl = 8 + hash(v, i, 67) * 22; px(ctx, OUTLINE, hx - 1, 34, 3, hl + 1); px(ctx, i % 2 ? p[1] : p[2], hx, 34, 1, hl); }
+      return;
+    }
+    if (kind === 'palm') {
+      ctx.lineCap = 'round';
+      for (const pass of [0, 1]) {
+        ctx.strokeStyle = pass ? '#9a7448' : OUTLINE; ctx.lineWidth = pass ? 5 : 7;
+        ctx.beginPath(); ctx.moveTo(30, 78); ctx.quadraticCurveTo(26 + v * 8, 50, 34, 24); ctx.stroke();
+      }
+      for (let i = 0; i < 6; i++) px(ctx, '#6e5030', 27 + (i * 0.6) + v * 2, 70 - i * 8, 6, 1);
+      const fronds = [[-1, -0.3], [1, -0.3], [-0.9, 0.4], [0.9, 0.4], [-0.3, -1], [0.4, -0.9]];
+      for (const pass of [0, 1, 2]) for (const [fx, fy] of fronds) {
+        ctx.strokeStyle = pass === 0 ? OUTLINE : pass === 1 ? '#2e7a2a' : '#5aa83a'; ctx.lineWidth = pass === 0 ? 6 : pass === 1 ? 4 : 1.5;
+        ctx.beginPath(); ctx.moveTo(34, 24); ctx.quadraticCurveTo(34 + fx * 14, 24 + fy * 14 - 6, 34 + fx * 26, 24 + fy * 18 + 8); ctx.stroke();
+      }
+      circle(ctx, '#5a3a1e', 31, 27, 3); circle(ctx, '#6a4426', 37, 27, 3);
+      return;
+    }
     // Broadleaf tree
     px(ctx, OUTLINE, 27, 52, 10, 26); px(ctx, '#6a4426', 28, 52, 8, 25); px(ctx, '#4a2e18', 33, 52, 3, 25); px(ctx, '#8a5e36', 29, 56, 1, 16);
     px(ctx, OUTLINE, 23, 74, 18, 4); px(ctx, '#5a3a20', 24, 74, 16, 3);
@@ -271,6 +443,22 @@ export function drawTallProp(ctx, t, x, y, sx, sy, time) {
     const k = Math.sin(time / 900 + x * 0.7 + y * 0.3) * (0.012 + gust * 0.03) + gust * 0.02;
     ctx.save(); ctx.translate(sx + 16, sy + 32); ctx.transform(1, 0, -k, 1, 0, 0);
     ctx.drawImage(img, -32, -80); ctx.restore();
+  } else if (t === T.SNOW_TREE) {
+    const img = treeImage('snowpine', v);
+    const k = Math.sin(time / 1100 + x * 0.7 + y * 0.3) * 0.01;
+    ctx.save(); ctx.translate(sx + 16, sy + 32); ctx.transform(1, 0, -k, 1, 0, 0); ctx.drawImage(img, -32, -80); ctx.restore();
+  } else if (t === T.SWAMP_TREE) {
+    const k = Math.sin(time / 1400 + x * 0.5) * 0.012;
+    ctx.save(); ctx.translate(sx + 16, sy + 32); ctx.transform(1, 0, -k, 1, 0, 0); ctx.drawImage(treeImage('willow', v % 3), -32, -80); ctx.restore();
+  } else if (t === T.PALM) {
+    const k = Math.sin(time / 1000 + x) * 0.025 + Math.max(0, Math.sin(time / 2600 - x * 0.18)) ** 4 * 0.03;
+    ctx.save(); ctx.translate(sx + 16, sy + 32); ctx.transform(1, 0, -k, 1, 0, 0); ctx.drawImage(treeImage('palm', v % 2), -32, -80); ctx.restore();
+  } else if (t === T.CHEST) {
+    ctx.drawImage(chestImage(), sx, sy);
+    const g = 0.5 + 0.5 * Math.sin(time / 300 + x);
+    ctx.globalAlpha = g; px(ctx, '#fff6c0', sx + 7 + ((time / 120 + x * 5) % 18), sy + 12, 1, 1); ctx.globalAlpha = 1;
+  } else if (t === T.SIGN) {
+    ctx.drawImage(signImage(), sx, sy - 6);
   } else if (t === T.LANTERN) {
     ctx.drawImage(lanternImage(), sx, sy - 32);
     const on = lampsOn;
@@ -296,6 +484,26 @@ function lanternImage() {
     px(ctx, OUTLINE, 9, 2, 14, 3); px(ctx, '#4a4a54', 10, 2, 12, 2); px(ctx, OUTLINE, 15, 0, 2, 3);
   });
 }
+function chestImage() {
+  return cached('chest', (ctx) => {
+    ellipse(ctx, 'rgba(0,0,0,.35)', 16, 28, 13, 3.5);
+    px(ctx, OUTLINE, 3, 9, 26, 20);
+    px(ctx, '#8a5424', 4, 15, 24, 13); px(ctx, '#6a3e18', 4, 24, 24, 4);
+    px(ctx, '#a8682e', 4, 10, 24, 6); px(ctx, '#c4833e', 4, 10, 24, 2);
+    px(ctx, OUTLINE, 3, 15, 26, 1);
+    for (const x of [7, 23]) { px(ctx, '#d8a830', x, 10, 3, 18); px(ctx, '#fff0a0', x, 10, 1, 18); }
+    px(ctx, OUTLINE, 13, 14, 6, 7); px(ctx, '#f0c040', 14, 15, 4, 5); px(ctx, OUTLINE, 15, 17, 2, 2);
+  });
+}
+function signImage() {
+  return cached('sign', (ctx) => {
+    ellipse(ctx, 'rgba(0,0,0,.3)', 16, 33, 8, 2);
+    px(ctx, OUTLINE, 14, 14, 5, 20); px(ctx, '#6a4426', 15, 14, 3, 19);
+    px(ctx, OUTLINE, 3, 4, 26, 14); px(ctx, '#a87a48', 4, 5, 24, 12); px(ctx, '#c4955e', 4, 5, 24, 2); px(ctx, '#7a5430', 4, 15, 24, 2);
+    for (let i = 0; i < 3; i++) px(ctx, '#4a2e18', 7, 8 + i * 3, 10 + (i * 5) % 9, 1);
+    px(ctx, '#3a2414', 26, 7, 1, 1); px(ctx, '#3a2414', 5, 7, 1, 1);
+  });
+}
 function barrelImage() {
   return cached('barrel', (ctx) => {
     ellipse(ctx, 'rgba(0,0,0,.3)', 16, 29, 11, 3);
@@ -314,11 +522,11 @@ function crateImage() {
   });
 }
 
-function drawSmallFlame(ctx, x, y, time, seed) {
+function drawSmallFlame(ctx, x, y, time, seed, ghost) {
   const f = Math.sin(time / 70 + seed) * 1.5;
-  ctx.fillStyle = '#e04000'; ctx.beginPath(); ctx.ellipse(x, y, 4, 7 + f, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#ffa000'; ctx.beginPath(); ctx.ellipse(x, y + 1, 2.6, 5 + f / 2, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#fff0a0'; ctx.beginPath(); ctx.ellipse(x, y + 3, 1.3, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = ghost ? '#1a8a40' : '#e04000'; ctx.beginPath(); ctx.ellipse(x, y, 4, 7 + f, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = ghost ? '#50e070' : '#ffa000'; ctx.beginPath(); ctx.ellipse(x, y + 1, 2.6, 5 + f / 2, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = ghost ? '#d0ffd0' : '#fff0a0'; ctx.beginPath(); ctx.ellipse(x, y + 3, 1.3, 2.5, 0, 0, Math.PI * 2); ctx.fill();
 }
 
 function drawFlame(ctx, sx, sy, time, seed) {
@@ -428,8 +636,10 @@ export const LOOKS = [
   { tunic: '#2aa0a0', hair: '#f0f0f0', skin: '#f0c8a0', pants: '#2a3a4a' },
   { tunic: '#d0a020', hair: '#2a1a0a', skin: '#c89068', pants: '#3a2a3a' },
 ];
-const ARMOR = { leather: ['#7a4e2a', '#5a361a'], chain: ['#a0a6ae', '#6e747c'], plate: ['#d0d4dc', '#8e949e'] };
-const WEAPON_COLOR = { stick: '#8a6238', dagger: '#c8c8d0', ironsword: '#dcdce4', steelaxe: '#a8b0c0', runeblade: '#7af0ff' };
+const ARMOR = { leather: ['#7a4e2a', '#5a361a'], chain: ['#a0a6ae', '#6e747c'], plate: ['#d0d4dc', '#8e949e'], furcoat: ['#b8a080', '#7a644a'], scalemail: ['#3a8a7a', '#22584e'] };
+const WEAPON_COLOR = { stick: '#8a6238', dagger: '#c8c8d0', ironsword: '#dcdce4', steelaxe: '#a8b0c0', runeblade: '#7af0ff', saber: '#e8e0d0', cutlass: '#d8d0c0', tidecaller: '#40d0c0', frostbrand: '#c0e8ff' };
+const WEAPON_LEN = { stick: 12, dagger: 7, ironsword: 12, runeblade: 13, saber: 12, cutlass: 11, tidecaller: 14, frostbrand: 14 };
+const WEAPON_GLOW = { runeblade: '#7af0ff', tidecaller: '#40ffd0', frostbrand: '#c0f0ff' };
 
 function shade(hex, f) {
   const n = parseInt(hex.slice(1), 16);
@@ -458,7 +668,7 @@ function outlined(ctx, x, y, fn, flash = 0) {
 export function shadow(ctx, x, y, w = 11) { ellipse(ctx, 'rgba(0,0,0,.3)', x + 16, y + 29, w, 3.5); }
 
 function humanoidRaw(ctx, x, y, look, dir, step, opts) {
-  const L = LOOKS[look % LOOKS.length];
+  const L = typeof look === 'object' ? look : LOOKS[look % LOOKS.length];
   const bob = step ? 1 : 0;
   const [body, bodyDk] = ARMOR[opts.armor] || [L.tunic, shade(L.tunic, 0.7)];
   const side = dir === 'left' || dir === 'right';
@@ -481,6 +691,8 @@ function humanoidRaw(ctx, x, y, look, dir, step, opts) {
   px(ctx, '#4a2e18', tx, y + 20 - bob, tw, 2);
   px(ctx, '#d8b040', tx + Math.floor(tw / 2) - 1, y + 20 - bob, 2, 2);
   if (opts.armor === 'chain') for (let i = 0; i < 6; i++) px(ctx, '#7e848c', tx + 2 + (i % 3) * 3, y + 15 + Math.floor(i / 3) * 3 - bob, 1, 1);
+  if (opts.armor === 'furcoat') { px(ctx, '#e8dcc8', tx, y + 13 - bob, tw, 2); px(ctx, '#e8dcc8', tx, y + 21 - bob, tw, 1); }
+  if (opts.armor === 'scalemail') for (let i = 0; i < 8; i++) px(ctx, '#5ab0a0', tx + 1 + (i % 4) * 3, y + 14 + Math.floor(i / 4) * 3 - bob, 2, 1);
   if (opts.armor === 'plate') { px(ctx, '#eef0f4', tx + 3, y + 14 - bob, 2, 5); px(ctx, '#8e949e', tx + 1, y + 13 - bob, tw - 2, 1); }
   // Arms
   const swing = step === 1 ? 1 : step === 2 ? -1 : 0;
@@ -518,19 +730,105 @@ function humanoidRaw(ctx, x, y, look, dir, step, opts) {
 function weapon(ctx, x, y, kind) {
   const c = WEAPON_COLOR[kind] || '#ccc';
   if (kind === 'steelaxe') { px(ctx, '#5a3a1e', x, y, 2, 14); px(ctx, c, x - 3, y, 5, 5); px(ctx, '#eef', x - 3, y, 1, 5); return; }
-  const len = { stick: 12, dagger: 7, ironsword: 12, runeblade: 13 }[kind] || 10;
-  px(ctx, c, x, y + 12 - len, 2, len); px(ctx, '#ffffff', x, y + 12 - len, 1, len - 1);
-  if (kind !== 'stick') { px(ctx, '#c8a030', x - 2, y + 12, 6, 2); px(ctx, '#4a2e18', x, y + 14, 2, 3); }
-  if (kind === 'runeblade') { ctx.globalAlpha = 0.35; px(ctx, '#7af0ff', x - 1, y + 11 - len, 4, len + 2); ctx.globalAlpha = 1; }
+  const len = WEAPON_LEN[kind] || 10;
+  const wide = kind === 'cutlass' || kind === 'frostbrand' || kind === 'tidecaller';
+  px(ctx, c, x, y + 12 - len, wide ? 3 : 2, len); px(ctx, '#ffffff', x, y + 12 - len, 1, len - 1);
+  if (kind === 'saber' || kind === 'cutlass') px(ctx, c, x + 2, y + 12 - len, 1, 3);
+  if (kind !== 'stick') { px(ctx, kind === 'frostbrand' ? '#8ab0e0' : '#c8a030', x - 2, y + 12, 6, 2); px(ctx, '#4a2e18', x, y + 14, 2, 3); }
+  if (WEAPON_GLOW[kind]) { ctx.globalAlpha = 0.35; px(ctx, WEAPON_GLOW[kind], x - 1, y + 11 - len, 4, len + 2); ctx.globalAlpha = 1; }
 }
 
 export function drawHumanoid(ctx, x, y, look, dir, step, opts = {}) {
   outlined(ctx, x, y, (c, ox, oy) => humanoidRaw(c, ox, oy, look, dir, step, opts), opts.flash || 0);
 }
 
+const MLOOKS = {
+  bandit: { tunic: '#3a3428', hair: '#2a1a10', skin: '#c89068', pants: '#2a2420' },
+  zombie: { tunic: '#4a4a3a', hair: '#3a3a2a', skin: '#8aa878', pants: '#3a3428' },
+  drowned: { tunic: '#2a5a5a', hair: '#1a3a3a', skin: '#7ab0a8', pants: '#1a3030' },
+};
+const WOLF_PAL = {
+  wolf: ['#5a5a62', '#7a7a84', '#4a4a52', '#6a6a74', '#84848e', '#a8a8b0', '#5c5c66', '#9a9aa4', '#ffd000'],
+  icewolf: ['#8aa0b8', '#c8d8e8', '#6a7e96', '#a8bcd0', '#dce8f4', '#f4f8fc', '#90a4bc', '#e8f0f8', '#60d0ff'],
+};
+function wolfRaw(ctx, x, y, dir, ph, P) {
+  const leg = Math.sin(ph * 2) > 0 ? 1 : 0;
+  ctx.save(); if (dir === 'left') { ctx.translate(x * 2 + 32, 0); ctx.scale(-1, 1); }
+  px(ctx, P[0], x + 2, y + 13, 6, 3); px(ctx, P[1], x + 1, y + 12, 3, 2);
+  px(ctx, P[2], x + 7 + leg, y + 21, 3, 8); px(ctx, P[2], x + 20 - leg, y + 21, 3, 8);
+  px(ctx, P[3], x + 6, y + 13, 18, 10); px(ctx, P[4], x + 7, y + 13, 16, 3); px(ctx, P[5], x + 9, y + 20, 12, 3);
+  px(ctx, P[6], x + 10 - leg, y + 21, 3, 8); px(ctx, P[6], x + 17 + leg, y + 21, 3, 8);
+  px(ctx, P[1], x + 20, y + 8, 9, 9); px(ctx, P[7], x + 27, y + 12, 5, 4); px(ctx, '#1a1a1a', x + 31, y + 12, 1, 2);
+  px(ctx, P[0], x + 21, y + 5, 3, 4); px(ctx, P[0], x + 25, y + 5, 3, 4);
+  px(ctx, P[8], x + 25, y + 10, 2, 2); px(ctx, '#fff', x + 28, y + 16, 1, 1);
+  ctx.restore();
+}
+function yetiRaw(ctx, x, y, ph, boss) {
+  const step = Math.sin(ph) > 0 ? 1 : 0;
+  const fur = boss ? '#a8c8e0' : '#e8eef4', dk = boss ? '#7898b8' : '#b8c4d0', face = boss ? '#3a4a6a' : '#6a7a8a';
+  px(ctx, dk, x + 9, y + 23 - step, 5, 7); px(ctx, dk, x + 18, y + 23 - (1 - step), 5, 7);
+  circle(ctx, fur, x + 16, y + 17, 10); px(ctx, dk, x + 20, y + 10, 6, 14);
+  px(ctx, fur, x + 3, y + 12 + step, 5, 12); px(ctx, fur, x + 24, y + 12 + (1 - step), 5, 12);
+  px(ctx, dk, x + 3, y + 22 + step, 5, 3); px(ctx, dk, x + 24, y + 22 + (1 - step), 5, 3);
+  circle(ctx, fur, x + 16, y + 7, 7);
+  px(ctx, face, x + 11, y + 6, 10, 6);
+  px(ctx, boss ? '#ff4060' : '#60c0ff', x + 12, y + 7, 2, 2); px(ctx, boss ? '#ff4060' : '#60c0ff', x + 18, y + 7, 2, 2);
+  px(ctx, '#fff', x + 13, y + 11, 1, 2); px(ctx, '#fff', x + 18, y + 11, 1, 2);
+  for (let i = 0; i < 5; i++) px(ctx, '#ffffff', x + 9 + i * 3, y + 13 + (i % 2), 2, 2);
+  if (boss) { for (const hx of [8, 22]) { px(ctx, '#e8e0c8', x + hx, y - 3, 3, 6); px(ctx, '#e8e0c8', x + hx + (hx < 16 ? -2 : 2), y - 5, 3, 3); } }
+}
 function monsterRaw(ctx, kind, x, y, dir, time, id) {
   const ph = time / 150 + (id ? id.length * 7 + id.charCodeAt(id.length - 1) : 0);
+  const scaled = (k, fn) => { ctx.save(); ctx.translate(x + 16, y + 30); ctx.scale(k, k); ctx.translate(-x - 16, -y - 30); fn(); ctx.restore(); };
   switch (kind) {
+    case 'bandit': {
+      const step = Math.floor(ph / 2) % 3;
+      humanoidRaw(ctx, x, y, MLOOKS.bandit, dir, step, { weapon: 'saber', armor: 'leather' });
+      if (dir !== 'up') { px(ctx, '#7a1a1a', x + 10, y + 7, 12, 4); px(ctx, '#a02a2a', x + 10, y + 7, 12, 1); }
+      px(ctx, '#3a2a1a', x + 8, y + 1, 16, 3);
+      break;
+    }
+    case 'zombie': case 'drowned': {
+      const step = Math.floor(ph / 3) % 3, boss = kind === 'drowned';
+      const draw = () => {
+        humanoidRaw(ctx, x, y + Math.sin(ph / 2), MLOOKS[kind], dir, step, { weapon: boss ? 'tidecaller' : null });
+        if (dir === 'down') { px(ctx, boss ? '#a0ffe0' : '#e0ff80', x + 12, y + 8, 2, 1); px(ctx, boss ? '#a0ffe0' : '#e0ff80', x + 17, y + 8, 2, 1); }
+        px(ctx, '#2a2a1a', x + 11, y + 15, 2, 4); px(ctx, '#2a2a1a', x + 19, y + 18, 3, 2);
+        if (boss) {
+          px(ctx, '#e0b030', x + 9, y - 1, 14, 3);
+          px(ctx, '#e0b030', x + 9, y - 4, 2, 3); px(ctx, '#e0b030', x + 15, y - 5, 2, 4); px(ctx, '#e0b030', x + 21, y - 4, 2, 3);
+          px(ctx, '#40ffd0', x + 15, y, 2, 1);
+          for (let i = 0; i < 4; i++) px(ctx, '#2e6a3a', x + 8 + i * 5, y + 22, 2, 5 + (i % 2) * 3);
+        }
+      };
+      if (boss) scaled(1.5, draw); else draw();
+      break;
+    }
+    case 'crab': {
+      const sc = Math.sin(ph * 2) * 2, open = Math.sin(ph) > 0.3 ? 2 : 0;
+      for (let i = 0; i < 3; i++) { px(ctx, '#a02a1a', x + 4 - i, y + 20 + i * 2 + (i % 2 ? sc / 2 : 0), 5, 2); px(ctx, '#a02a1a', x + 24 + i, y + 20 + i * 2 - (i % 2 ? sc / 2 : 0), 5, 2); }
+      ellipse(ctx, '#c83a22', x + 16, y + 21, 11, 7); ellipse(ctx, '#e85a36', x + 14, y + 19, 7, 4);
+      px(ctx, '#c83a22', x + 3, y + 10 + sc / 2, 7, 6); px(ctx, '#c83a22', x + 3, y + 9 - open + sc / 2, 3, 3);
+      px(ctx, '#c83a22', x + 22, y + 10 - sc / 2, 7, 6); px(ctx, '#c83a22', x + 26, y + 9 - open - sc / 2, 3, 3);
+      px(ctx, '#7a1a10', x + 12, y + 12, 1, 4); px(ctx, '#7a1a10', x + 19, y + 12, 1, 4);
+      px(ctx, '#fff', x + 11, y + 11, 3, 3); px(ctx, '#fff', x + 18, y + 11, 3, 3); px(ctx, '#000', x + 12, y + 12, 1, 1); px(ctx, '#000', x + 19, y + 12, 1, 1);
+      break;
+    }
+    case 'toad': {
+      const hop = Math.max(0, Math.sin(ph / 1.5)) * 4, puff = Math.sin(ph * 2) > 0.6 ? 2 : 0;
+      const yy = y - hop;
+      ellipse(ctx, '#4a6a2a', x + 7, yy + 26, 5, 3); ellipse(ctx, '#4a6a2a', x + 25, yy + 26, 5, 3);
+      ellipse(ctx, '#5e8a34', x + 16, yy + 20, 12, 9); ellipse(ctx, '#e0d890', x + 16, yy + 24 + puff / 2, 7 + puff, 4 + puff);
+      for (const [wx, wy] of [[10, 16], [20, 14], [15, 19], [23, 19]]) circle(ctx, '#3e5a20', x + wx, yy + wy, 1.5);
+      circle(ctx, '#5e8a34', x + 10, yy + 11, 4); circle(ctx, '#5e8a34', x + 22, yy + 11, 4);
+      circle(ctx, '#ffd030', x + 10, yy + 10, 2.5); circle(ctx, '#ffd030', x + 22, yy + 10, 2.5);
+      px(ctx, '#000', x + 9, yy + 10, 3, 1); px(ctx, '#000', x + 21, yy + 10, 3, 1);
+      px(ctx, '#2a3a14', x + 11, yy + 21, 10, 1);
+      break;
+    }
+    case 'icewolf': wolfRaw(ctx, x, y, dir, ph, WOLF_PAL.icewolf); break;
+    case 'yeti': yetiRaw(ctx, x, y, ph, false); break;
+    case 'frostjaw': scaled(1.6, () => yetiRaw(ctx, x, y, ph, true)); break;
     case 'slime': {
       const s = Math.sin(ph) * 2;
       ctx.fillStyle = '#3aa83a';
@@ -542,19 +840,7 @@ function monsterRaw(ctx, kind, x, y, dir, time, id) {
       px(ctx, '#fff', x + 11, y + 21, 1, 1); px(ctx, '#fff', x + 18, y + 21, 1, 1);
       break;
     }
-    case 'wolf': {
-      const leg = Math.sin(ph * 2) > 0 ? 1 : 0;
-      ctx.save(); if (dir === 'left') { ctx.translate(x * 2 + 32, 0); ctx.scale(-1, 1); }
-      px(ctx, '#5a5a62', x + 2, y + 13, 6, 3); px(ctx, '#7a7a84', x + 1, y + 12, 3, 2);
-      px(ctx, '#4a4a52', x + 7 + leg, y + 21, 3, 8); px(ctx, '#4a4a52', x + 20 - leg, y + 21, 3, 8);
-      px(ctx, '#6a6a74', x + 6, y + 13, 18, 10); px(ctx, '#84848e', x + 7, y + 13, 16, 3); px(ctx, '#a8a8b0', x + 9, y + 20, 12, 3);
-      px(ctx, '#5c5c66', x + 10 - leg, y + 21, 3, 8); px(ctx, '#5c5c66', x + 17 + leg, y + 21, 3, 8);
-      px(ctx, '#7a7a84', x + 20, y + 8, 9, 9); px(ctx, '#9a9aa4', x + 27, y + 12, 5, 4); px(ctx, '#1a1a1a', x + 31, y + 12, 1, 2);
-      px(ctx, '#5a5a62', x + 21, y + 5, 3, 4); px(ctx, '#5a5a62', x + 25, y + 5, 3, 4);
-      px(ctx, '#ffd000', x + 25, y + 10, 2, 2); px(ctx, '#fff', x + 28, y + 16, 1, 1);
-      ctx.restore();
-      break;
-    }
+    case 'wolf': wolfRaw(ctx, x, y, dir, ph, WOLF_PAL.wolf); break;
     case 'bat': {
       const w = Math.sin(ph * 3) * 6;
       const hy = y + 10 + Math.sin(ph) * 3;
@@ -621,6 +907,12 @@ function itemRaw(ctx, kind, x, y) {
       for (const [dx, dy] of [[7, 17], [15, 19], [11, 12]]) {
         ellipse(ctx, '#a07a10', x + dx + 5, y + dy + 3, 5, 2.5); ellipse(ctx, '#ffd700', x + dx + 5, y + dy + 1.5, 5, 2.5); px(ctx, '#fff3a0', x + dx + 3, y + dy, 3, 1);
       } break;
+    case 'elixir':
+      px(ctx, '#8a6238', x + 13, y + 2, 6, 3); px(ctx, '#d8d8e0', x + 14, y + 5, 4, 5);
+      ctx.fillStyle = '#d8d8e0'; ctx.beginPath(); ctx.moveTo(x + 13, y + 9); ctx.lineTo(x + 6, y + 27); ctx.lineTo(x + 26, y + 27); ctx.lineTo(x + 19, y + 9); ctx.fill();
+      ctx.fillStyle = '#c040ff'; ctx.beginPath(); ctx.moveTo(x + 11, y + 16); ctx.lineTo(x + 8, y + 25); ctx.lineTo(x + 24, y + 25); ctx.lineTo(x + 21, y + 16); ctx.fill();
+      px(ctx, '#f0c0ff', x + 11, y + 17, 2, 4); px(ctx, '#fff', x + 19, y + 20, 1, 1); px(ctx, '#fff', x + 15, y + 23, 1, 1);
+      break;
     case 'potion': case 'bigpotion': {
       const big = kind === 'bigpotion', col = big ? '#c02040' : '#e04848';
       px(ctx, '#8a6238', x + 13, y + 3, 6, 3); px(ctx, '#d8d8e0', x + 14, y + 6, 4, 4);
@@ -629,32 +921,52 @@ function itemRaw(ctx, kind, x, y) {
       px(ctx, '#fff', x + (big ? 10 : 12), y + 14, 2, 3);
       break;
     }
-    case 'stick': case 'dagger': case 'ironsword': case 'runeblade': {
+    case 'stick': case 'dagger': case 'ironsword': case 'runeblade': case 'saber': case 'cutlass': case 'tidecaller': case 'frostbrand': {
       const c = WEAPON_COLOR[kind];
-      const len = { stick: 18, dagger: 11, ironsword: 19, runeblade: 21 }[kind];
+      const len = { stick: 18, dagger: 11, ironsword: 19, runeblade: 21, saber: 20, cutlass: 18, tidecaller: 22, frostbrand: 22 }[kind];
+      const w = kind === 'cutlass' || kind === 'frostbrand' || kind === 'tidecaller' ? 6 : 4;
       ctx.save(); ctx.translate(x + 16, y + 16); ctx.rotate(Math.PI / 4);
-      px(ctx, c, -2, -len / 2 - 4, 4, len); px(ctx, '#fff', -2, -len / 2 - 4, 1, len);
-      if (kind !== 'stick') { px(ctx, '#e0b030', -6, len / 2 - 4, 12, 3); px(ctx, '#5a3a1e', -2, len / 2 - 1, 4, 6); }
+      if (WEAPON_GLOW[kind]) { ctx.globalAlpha = 0.35; px(ctx, WEAPON_GLOW[kind], -w / 2 - 2, -len / 2 - 6, w + 4, len + 4); ctx.globalAlpha = 1; }
+      px(ctx, c, -w / 2, -len / 2 - 4, w, len); px(ctx, '#fff', -w / 2, -len / 2 - 4, 1, len);
+      if (kind === 'saber' || kind === 'cutlass') px(ctx, c, w / 2, -len / 2 - 4, 2, 5);
+      if (kind === 'tidecaller') { px(ctx, c, -5, -len / 2 - 4, 2, 5); px(ctx, c, 3, -len / 2 - 4, 2, 5); }
+      if (kind !== 'stick') { px(ctx, kind === 'frostbrand' ? '#8ab0e0' : '#e0b030', -6, len / 2 - 4, 12, 3); px(ctx, '#5a3a1e', -2, len / 2 - 1, 4, 6); }
       ctx.restore(); break;
     }
     case 'steelaxe':
       ctx.save(); ctx.translate(x + 16, y + 16); ctx.rotate(Math.PI / 4);
       px(ctx, '#5a3a1e', -1, -12, 3, 26); px(ctx, '#a8b0c0', 2, -12, 8, 10); px(ctx, '#eef', 9, -12, 1, 10); ctx.restore(); break;
-    case 'leather': case 'chain': case 'plate': case 'cloth': {
+    case 'leather': case 'chain': case 'plate': case 'cloth': case 'furcoat': case 'scalemail': {
       const [c, d] = ARMOR[kind] || ['#a0906a', '#7a6a4a'];
       px(ctx, c, x + 8, y + 8, 16, 18); px(ctx, c, x + 4, y + 8, 4, 10); px(ctx, c, x + 24, y + 8, 4, 10);
       px(ctx, d, x + 20, y + 8, 4, 18); px(ctx, '#0004', x + 13, y + 8, 6, 4);
       if (kind === 'chain') for (let i = 0; i < 6; i++) px(ctx, '#6a7078', x + 9 + (i % 3) * 5, y + 13 + Math.floor(i / 3) * 6, 3, 2);
+      if (kind === 'furcoat') { px(ctx, '#f0e8d8', x + 6, y + 7, 20, 3); px(ctx, '#f0e8d8', x + 8, y + 24, 16, 2); }
+      if (kind === 'scalemail') for (let i = 0; i < 9; i++) px(ctx, '#6ac0b0', x + 9 + (i % 3) * 5, y + 11 + Math.floor(i / 3) * 5, 3, 2);
       break;
     }
   }
 }
 
-export function drawNpc(ctx, x, y, look, time, dir = 'down', step = 0, marker = true) {
+export function drawNpc(ctx, x, y, look, time, dir = 'down', step = 0, marker = 'talk') {
   shadow(ctx, x, y);
   drawHumanoid(ctx, x, y, look, dir, step, {});
   if (!marker) return;
   const b = Math.sin(time / 300) * 2;
+  if (marker === '!' || marker === '?') {
+    const col = marker === '!' ? '#ffd23a' : '#7dff9b', dk = marker === '!' ? '#a07010' : '#208a40';
+    const cx = x + 13, cy = y - 18 + b * 1.5;
+    ctx.globalAlpha = 0.3 + 0.15 * Math.sin(time / 200); circle(ctx, col, cx + 3, cy + 7, 9); ctx.globalAlpha = 1;
+    if (marker === '!') {
+      px(ctx, OUTLINE, cx, cy, 7, 11); px(ctx, OUTLINE, cx, cy + 12, 7, 5);
+      px(ctx, col, cx + 1, cy + 1, 5, 9); px(ctx, dk, cx + 4, cy + 1, 2, 9); px(ctx, col, cx + 1, cy + 13, 5, 3);
+    } else {
+      px(ctx, OUTLINE, cx - 2, cy - 1, 11, 6); px(ctx, OUTLINE, cx + 4, cy + 3, 5, 6); px(ctx, OUTLINE, cx + 1, cy + 7, 5, 5); px(ctx, OUTLINE, cx + 1, cy + 12, 5, 5);
+      px(ctx, col, cx - 1, cy, 9, 3); px(ctx, col, cx + 5, cy + 2, 3, 5); px(ctx, col, cx + 2, cy + 7, 4, 3); px(ctx, col, cx + 2, cy + 13, 3, 3);
+      px(ctx, col, cx - 1, cy + 2, 3, 2);
+    }
+    return;
+  }
   px(ctx, OUTLINE, x + 21, y - 13 + b, 12, 10);
   px(ctx, '#fff', x + 22, y - 12 + b, 10, 8); px(ctx, '#fff', x + 23, y - 4 + b, 2, 2);
   px(ctx, '#e0a020', x + 26, y - 11 + b, 2, 4); px(ctx, '#e0a020', x + 26, y - 6 + b, 2, 1);

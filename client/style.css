@@ -119,3 +119,19 @@ body:not(.desktop) .desktop-only { display: none; }
 body.desktop { user-select: none; }
 body.desktop input { user-select: text; }
 @media (max-width: 900px) { #keys-hint { display: none; } #chat-wrap { width: 300px; } }
+
+/* ---------- quests ---------- */
+#quest-tracker { align-self: stretch; display: flex; flex-direction: column; gap: 6px; max-width: 200px; }
+#quest-tracker .qt { background: rgba(14,10,6,.72); border-left: 3px solid var(--gold); padding: 5px 8px; border-radius: 3px; text-shadow: 0 1px 0 #000; }
+#quest-tracker .qt.ready { border-left-color: #7dff9b; }
+#quest-tracker .qt-title { color: var(--gold); font-size: 14px; }
+#quest-tracker .qt-obj { color: #e8dcc8; font-size: 13px; }
+#quest-tracker .qt.ready .qt-obj { color: #7dff9b; }
+#dialog { left: 50%; bottom: 110px; transform: translateX(-50%); width: min(560px, 92vw); }
+#dlg-text { font-size: 17px; line-height: 1.4; color: var(--ink); margin-bottom: 10px; }
+#dlg-quest { background: rgba(0,0,0,.35); border: 1px solid var(--edge); border-radius: 4px; padding: 8px 10px; margin-bottom: 10px; }
+#dlg-qtitle { color: var(--gold); font-size: 17px; }
+#dlg-qobj { color: #e8dcc8; margin-top: 2px; }
+#dlg-qrew { color: #7dff9b; margin-top: 4px; font-size: 14px; }
+.dlg-buttons { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.dlg-buttons button { padding: 8px 14px; }

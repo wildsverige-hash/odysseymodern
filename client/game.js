@@ -1,22 +1,28 @@
 import {
   TS, T, drawGround, drawTallProp, buildingImage, buildingWindows, drawSmoke, shadow, drawHumanoid,
-  drawMonster, drawNpc, drawItemIcon, drawButterfly, drawBird, setLampsOn, LOOKS,
+  drawMonster, drawNpc, drawItemIcon, drawButterfly, drawBird, setLampsOn, setMapTheme, LOOKS,
 } from './art.js';
 import { Particles, HIT_COLORS } from './fx.js';
 import { skyAt, clockText, applyLighting } from './light.js';
 import { audio } from './audio.js';
 
-const BLOCKING = new Set([T.WATER, T.TREE, T.WALL, T.ROCK, T.CAVE_WALL, T.WELL, T.FIRE, T.ROOF, T.DEAD_TREE, T.LANTERN, T.BARREL, T.CRATE, T.TORCH]);
-const TALL = new Set([T.TREE, T.DEAD_TREE, T.BUSH, T.ROCK, T.WELL, T.FIRE, T.LANTERN, T.BARREL, T.CRATE]);
-const DUSTY = new Set([T.DIRT, T.SAND, T.CAVE_FLOOR, T.DOOR, T.STAIRS_DOWN, T.STAIRS_UP]);
+const BLOCKING = new Set([T.WATER, T.TREE, T.WALL, T.ROCK, T.CAVE_WALL, T.WELL, T.FIRE, T.ROOF, T.DEAD_TREE, T.LANTERN, T.BARREL, T.CRATE, T.TORCH,
+  T.SNOW_TREE, T.SWAMP_TREE, T.MURK, T.RUIN_WALL, T.PALM, T.CHEST, T.SIGN]);
+const TALL = new Set([T.TREE, T.DEAD_TREE, T.BUSH, T.ROCK, T.WELL, T.FIRE, T.LANTERN, T.BARREL, T.CRATE, T.SNOW_TREE, T.SWAMP_TREE, T.PALM, T.CHEST, T.SIGN]);
+const DUSTY = new Set([T.DIRT, T.SAND, T.CAVE_FLOOR, T.DOOR, T.STAIRS_DOWN, T.STAIRS_UP, T.SNOW, T.RUIN_FLOOR, T.SWAMP]);
+const BOSSES = new Set(['boneking', 'drowned', 'frostjaw']);
+const BOSS_LIGHT = { boneking: 'rgba(255,40,90,A)', drowned: 'rgba(60,255,200,A)', frostjaw: 'rgba(120,200,255,A)' };
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right' };
 const ITEM_NAMES = {
   gold: 'Gold', potion: 'Healing Potion', bigpotion: 'Greater Potion', stick: 'Wooden Stick', dagger: 'Dagger', ironsword: 'Iron Sword',
   steelaxe: 'Steel Axe', runeblade: 'Runeblade', cloth: 'Cloth Tunic', leather: 'Leather Armor', chain: 'Chainmail', plate: 'Plate Armor',
+  elixir: 'Elixir of Life', saber: 'Bandit Saber', cutlass: 'Sea Cutlass', tidecaller: 'Tidecaller', frostbrand: 'Frostbrand',
+  furcoat: 'Fur Coat', scalemail: 'Drowned Scale Mail',
 };
-const MAP_SUBTITLES = { overworld: 'The meadows of Meadowby', cave: 'Where the dead do not rest' };
-const VILLAGERS = new Set(['npc_tove', 'npc_harald', 'npc_alva']);
+const MAP_SUBTITLES = { overworld: 'The Wildmark', cave: 'Where the dead do not rest', crypt: 'The water remembers' };
+const VILLAGERS = new Set(['npc_tove', 'npc_harald', 'npc_alva', 'npc_sailor']);
+const HEALS = ['potion', 'bigpotion', 'elixir'];
 const MOVE_MS = 150;
 // Trailer/screenshot mode: ?phase=0.9 locks the time of day, ?rain=1 forces rain
 const params = new URLSearchParams(location.search);
@@ -40,6 +46,7 @@ let camX = 0, camY = 0, shake = 0, hurtFlash = 0, lightning = 0, nextBirds = 0, 
 let target = null;
 let lastMoveSent = 0, lastFrame = performance.now(), lastHud = 0, lastAmb = 0;
 let mmBase = null;
+let region = null, climate = null, fogs = [], snowFlakes = [], dialogQuest = null;
 const held = [];
 
 // ---------- canvas sizing ----------
@@ -144,7 +151,8 @@ function onMessage(m) {
     case 'stats': onStats(m); break;
     case 'chat': addChat(m.from, m.text, m.color, m.id); break;
     case 'fx': onFx(m); break;
-    case 'shop': openShop(m); break;
+    case 'shop': closeDialog(); openShop(m); break;
+    case 'dialog': openDialog(m); break;
     case 'weather':
       raining = m.rain;
       addChat(null, raining ? 'Dark clouds roll in. It starts to rain.' : 'The rain stops and the clouds part.', '#9fc8ff');
@@ -155,7 +163,8 @@ function onMessage(m) {
 let mapsSeen = 0;
 function loadMap(m) {
   map = m; ents.clear(); drops = []; ghosts = []; me = null;
-  $('shop').classList.add('hidden');
+  $('shop').classList.add('hidden'); closeDialog();
+  setMapTheme(m.theme); region = null; climate = null;
   npcs = m.npcs.map((n) => ({ ...n, rx: n.x, ry: n.y, walk: 0 }));
   butterflies = []; fireflies = []; birds = [];
   buildMinimap();
@@ -163,7 +172,7 @@ function loadMap(m) {
     titleCard(m.name, MAP_SUBTITLES[m.id] || '');
     if (mapsSeen++ > 0) audio.play('portal');
   } else {
-    camX = 20; camY = 18;
+    camX = 70; camY = 56;
   }
 }
 
@@ -273,6 +282,19 @@ function onFx(f) {
     case 'levelup':
       particles.add({ x: cx, y: cy + 12, size: 26, life: 900, color: '#ffe680', shape: 'ring', glow: true });
       break;
+    case 'chest':
+      particles.burst(cx, cy, 30, { colors: ['#ffd700', '#fff3a0', '#ffffff'], speed: 120, up: 120, g: 260, size: 2, life: 900, glow: true });
+      particles.add({ x: cx, y: cy + 4, size: 22, life: 700, color: '#ffe680', shape: 'ring', glow: true });
+      if (f.id === myId) audio.play('coin');
+      break;
+    case 'questAccept':
+      audio.play('ui'); titleCard('New Quest', f.title);
+      break;
+    case 'questDone':
+      particles.add({ x: cx, y: cy + 12, size: 30, life: 1000, color: '#7dff9b', shape: 'ring', glow: true });
+      for (let i = 0; i < 30; i++) particles.add({ x: cx + rnd(-12, 12), y: cy + rnd(0, 14), vy: -rnd(40, 100), g: -10, life: rnd(700, 1300), size: rnd(1, 3), color: ['#7dff9b', '#fff', '#ffe680'][i % 3], glow: true });
+      if (f.id === myId) { audio.play('levelup'); titleCard('Quest Complete', f.title); }
+      break;
   }
 }
 function dirTo(e, f) {
@@ -285,7 +307,8 @@ function footstep(x, y, mine) {
   if (!map) return;
   const t = map.tiles[y * map.w + x];
   if (!DUSTY.has(t)) return;
-  particles.burst(x * TS + 16, y * TS + 28, 4, { colors: map.id === 'cave' ? ['rgba(120,110,100,0.6)'] : ['rgba(170,140,100,0.7)'], shape: 'smoke', g: -10, speed: 18, size: 2, life: 450, spread: 6 });
+  const col = t === T.SNOW ? 'rgba(245,250,255,0.9)' : t === T.SWAMP ? 'rgba(90,110,60,0.7)' : t === T.CAVE_FLOOR || t === T.RUIN_FLOOR ? 'rgba(120,110,100,0.6)' : 'rgba(170,140,100,0.7)';
+  particles.burst(x * TS + 16, y * TS + 28, 4, { colors: [col], shape: 'smoke', g: -10, speed: 18, size: 2, life: 450, spread: 6 });
   if (mine) audio.play('step');
 }
 
@@ -331,8 +354,9 @@ function renderStats() {
     const el = $(slot); el.innerHTML = ''; el.appendChild(iconCanvas(key)); el.title = ITEM_NAMES[key];
   }
   drawPortrait($('portrait')); drawPortrait($('bag-portrait'));
+  renderQuests(s);
 
-  const order = (k) => (k === 'potion' ? 0 : k === 'bigpotion' ? 1 : 2);
+  const order = (k) => (HEALS.includes(k) ? HEALS.indexOf(k) : 3);
   hotbarItems = Object.keys(s.inv).sort((a, b) => order(a) - order(b)).slice(0, 6);
   const slots = $('slots'); slots.innerHTML = '';
   for (let i = 0; i < 6; i++) slots.appendChild(makeSlot(hotbarItems[i], s.inv[hotbarItems[i]], i + 1));
@@ -355,8 +379,45 @@ function useItem(k, el) {
   if (!k) return;
   send({ t: 'use', item: k });
   if (el) { el.classList.remove('used'); void el.offsetWidth; el.classList.add('used'); }
-  if (k !== 'potion' && k !== 'bigpotion') audio.play('item');
+  if (!HEALS.includes(k)) audio.play('item');
 }
+
+// ---------- quests & dialog ----------
+function renderQuests(s) {
+  const box = $('quest-tracker'); box.innerHTML = '';
+  for (const q of s.quests || []) {
+    const div = document.createElement('div'); div.className = 'qt' + (q.ready ? ' ready' : '');
+    const t = document.createElement('div'); t.className = 'qt-title'; t.textContent = q.title;
+    const o = document.createElement('div'); o.className = 'qt-obj';
+    o.textContent = q.ready ? `Return to ${q.turnin}` : q.type === 'kill' ? `${q.target}: ${q.progress} / ${q.need}` : `Speak to ${q.turnin}`;
+    div.append(t, o); box.appendChild(div);
+  }
+  box.classList.toggle('hidden', !(s.quests || []).length);
+}
+function openDialog(m) {
+  $('shop').classList.add('hidden');
+  $('dlg-name').textContent = m.npc;
+  $('dlg-text').textContent = m.text;
+  const qb = $('dlg-quest');
+  dialogQuest = m.quest ? { ...m.quest, mode: m.mode } : null;
+  qb.classList.toggle('hidden', !m.quest);
+  if (m.quest) {
+    $('dlg-qtitle').textContent = m.quest.title;
+    $('dlg-qobj').textContent = m.quest.objective;
+    const r = m.quest.rewards, parts = [`${r.xp} XP`, `${r.gold} gold`, ...r.items];
+    $('dlg-qrew').textContent = `Rewards: ${parts.join(' · ')}`;
+  }
+  $('dlg-accept').classList.toggle('hidden', m.mode !== 'offer');
+  $('dlg-complete').classList.toggle('hidden', m.mode !== 'turnin');
+  $('dlg-trade').classList.toggle('hidden', !m.shop);
+  $('dialog').classList.remove('hidden');
+  audio.play('talk');
+}
+function closeDialog() { $('dialog').classList.add('hidden'); dialogQuest = null; }
+$('dlg-accept').onclick = () => { if (dialogQuest) send({ t: 'quest', action: 'accept', id: dialogQuest.id }); closeDialog(); };
+$('dlg-complete').onclick = () => { if (dialogQuest) send({ t: 'quest', action: 'complete', id: dialogQuest.id }); closeDialog(); };
+$('dlg-trade').onclick = () => { send({ t: 'trade' }); closeDialog(); };
+$('dlg-close').onclick = () => { closeDialog(); audio.play('ui'); };
 
 function openShop(m) {
   $('shop-title').textContent = m.npc;
@@ -408,16 +469,22 @@ addEventListener('keydown', (e) => {
   if (dir) { if (!held.includes(dir)) held.push(dir); e.preventDefault(); return; }
   if (e.key === ' ') { e.preventDefault(); if (!e.repeat) send({ t: 'attack' }); }
   else if (e.key === 'Enter') { e.preventDefault(); chatInput.focus(); }
-  else if (e.key === 'e' || e.key === 'E') send({ t: 'interact' });
+  else if (e.key === 'e' || e.key === 'E') {
+    if (!$('dialog').classList.contains('hidden') && dialogQuest) {
+      if (dialogQuest.mode === 'offer') $('dlg-accept').click(); else if (dialogQuest.mode === 'turnin') $('dlg-complete').click(); else closeDialog();
+    } else if (!$('dialog').classList.contains('hidden')) closeDialog();
+    else send({ t: 'interact' });
+  }
   else if (e.key === 'q' || e.key === 'Q') {
-    const k = stats && (stats.inv.potion ? 'potion' : stats.inv.bigpotion ? 'bigpotion' : null);
+    const k = stats && HEALS.find((h) => stats.inv[h]);
     if (k) useItem(k, $('slots').children[hotbarItems.indexOf(k)]);
   } else if (e.key >= '1' && e.key <= '6') {
     const i = Number(e.key) - 1; useItem(hotbarItems[i], $('slots').children[i]);
   } else if (e.key === 'b' || e.key === 'B' || e.key === 'i' || e.key === 'I') {
     $('bag').classList.toggle('hidden'); audio.play('ui');
   } else if (e.key === 'Escape') {
-    if (!$('shop').classList.contains('hidden')) $('shop').classList.add('hidden');
+    if (!$('dialog').classList.contains('hidden')) closeDialog();
+    else if (!$('shop').classList.contains('hidden')) $('shop').classList.add('hidden');
     else if (!$('bag').classList.contains('hidden')) $('bag').classList.add('hidden');
     else $('menu').classList.toggle('hidden');
     audio.play('ui');
@@ -441,7 +508,7 @@ function updateMovement(now) {
   const [dx, dy] = DIRS[dir];
   if (!blocked(me.x + dx, me.y + dy)) { me.x += dx; me.y += dy; send({ t: 'move', dir }); footstep(me.x, me.y, true); }
   else send({ t: 'face', dir });
-  $('shop').classList.add('hidden');
+  $('shop').classList.add('hidden'); closeDialog();
 }
 
 // ---------- simulation ----------
@@ -473,13 +540,27 @@ function simulate(dt, now, sky) {
       const [lx, ly] = me.moving ? DIRS[me.dir] : [0, 0];
       tx = me.rx + 0.5 + lx * 1.2 - viewW / 2; ty = me.ry + 0.5 + ly * 1.0 - viewH / 2;
     } else {
-      tx = 31 - viewW / 2 + Math.sin(now / 9000) * 7; ty = 27 - viewH / 2 + Math.cos(now / 12000) * 5;
+      tx = 80 - viewW / 2 + Math.sin(now / 9000) * 7; ty = 64 - viewH / 2 + Math.cos(now / 12000) * 5;
     }
     const k = 1 - Math.exp(-dt / 140);
     camX += (tx - camX) * k; camY += (ty - camY) * k;
     camX = map.w <= viewW ? (map.w - viewW) / 2 : Math.max(0, Math.min(map.w - viewW, camX));
     camY = map.h <= viewH ? (map.h - viewH) / 2 : Math.max(0, Math.min(map.h - viewH, camY));
   }
+
+  // Climate: snow in the north, fog in the swamp and the crypt
+  const W = canvas.width, H = canvas.height;
+  const wantSnow = climate === 'snow' ? (raining ? 320 : 140) : 0;
+  if (snowFlakes.length > wantSnow) snowFlakes.length = wantSnow;
+  while (snowFlakes.length < wantSnow) snowFlakes.push({ x: rnd(0, W), y: rnd(-H, H), sp: rnd(0.04, 0.12), r: rnd(1, 2.6), seed: rnd(0, 100) });
+  for (const f of snowFlakes) {
+    f.y += f.sp * dt * dpr * (raining ? 1.8 : 1); f.x += (Math.sin(now / 1200 + f.seed) * 0.03 - (raining ? 0.12 : 0.02)) * dt * dpr;
+    if (f.y > H) { f.y = rnd(-40, 0); f.x = rnd(0, W + 100); } if (f.x < -20) f.x = W + 10;
+  }
+  const wantFog = climate === 'fog' || map?.theme === 'crypt' ? 9 : 0;
+  if (fogs.length > wantFog) fogs.length = wantFog;
+  while (fogs.length < wantFog) fogs.push({ x: rnd(-0.2, 1.2), y: rnd(0, 1), r: rnd(0.25, 0.5), v: rnd(0.000004, 0.00001), a: rnd(0.12, 0.22) });
+  for (const f of fogs) { f.x += f.v * dt; if (f.x - f.r > 1.2) { f.x = -0.4; f.y = rnd(0, 1); } }
 
   if (!map || map.id !== 'overworld') return;
   const x0 = Math.floor(camX), y0 = Math.floor(camY), x1 = Math.ceil(camX + viewW), y1 = Math.ceil(camY + viewH);
@@ -496,7 +577,7 @@ function simulate(dt, now, sky) {
   // Water glints by day
   if (!sky.night && Math.random() < dt * 0.03) {
     const [x, y] = randTile();
-    if (tileAt(x, y) === T.WATER) particles.add({ x: x * TS + rnd(4, 28), y: y * TS + rnd(4, 28), life: rnd(300, 700), size: rnd(1, 2), color: '#ffffff', glow: true });
+    if (tileAt(x, y) === T.WATER || tileAt(x, y) === T.ICE) particles.add({ x: x * TS + rnd(4, 28), y: y * TS + rnd(4, 28), life: rnd(300, 700), size: rnd(1, 2), color: '#ffffff', glow: true });
   }
   // Butterflies by day, fireflies at night
   const wantButterflies = !sky.night && !raining ? 8 : 0;
@@ -526,7 +607,7 @@ function simulate(dt, now, sky) {
   for (const b of birds) { b.x += b.vx * dt; b.y -= dt * 0.01; }
 
   // Rain and lightning
-  if (raining) {
+  if (raining && climate !== 'snow') {
     const W = canvas.width, H = canvas.height;
     while (rainDrops.length < 260) rainDrops.push({ x: rnd(0, W + 200), y: rnd(-H, H), sp: rnd(0.9, 1.4), len: rnd(10, 18) });
     for (const d of rainDrops) { d.y += d.sp * dt * dpr; d.x -= d.sp * dt * 0.25 * dpr; if (d.y > H) { d.y = rnd(-60, 0); d.x = rnd(0, W + 200); } }
@@ -546,7 +627,7 @@ function render(now) {
   const dt = Math.min(50, now - lastFrame); lastFrame = now;
   const phase = forcePhase ?? ((((Date.now() + clockOffset) % dayMs) + dayMs) % dayMs) / dayMs;
   if (forceRain !== null) raining = forceRain;
-  const cave = map?.id === 'cave';
+  const cave = !!map && map.id !== 'overworld';
   const sky = skyAt(phase, raining && !cave);
   setLampsOn(cave || sky.dark > 0.15);
   updateMovement(now);
@@ -586,7 +667,7 @@ function render(now) {
   for (const n of npcs) {
     sprites.push({ y: n.ry + 0.6, draw: () => {
       const step = n.moving ? (Math.floor(n.walk * 2) % 2) + 1 : 0;
-      drawNpc(ctx, n.rx * TS, n.ry * TS, n.look, now, n.dir || 'down', step, !VILLAGERS.has(n.id));
+      drawNpc(ctx, n.rx * TS, n.ry * TS, n.look, now, n.dir || 'down', step, npcMarker(n));
       labels.push({ x: n.rx * TS + 16, y: n.ry * TS - 6, text: n.name, color: '#d7b8ff' });
       if (n.bubble && now - n.bubbleAt < 4500) bubbles.push({ x: n.rx * TS + 16, y: n.ry * TS - 18, text: n.bubble });
     } });
@@ -635,7 +716,20 @@ function render(now) {
   // ---------- screen space ----------
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const toS = (wx, wy) => [(wx - camPX) * zoom, (wy - camPY) * zoom];
-  if (raining && !cave) {
+  if (fogs.length) {
+    const W = canvas.width, H = canvas.height, R = Math.max(W, H);
+    for (const f of fogs) {
+      const g = ctx.createRadialGradient(f.x * W, f.y * H, 0, f.x * W, f.y * H, f.r * R);
+      const c = map.theme === 'crypt' ? '140,200,150' : '170,190,160';
+      g.addColorStop(0, `rgba(${c},${f.a})`); g.addColorStop(1, `rgba(${c},0)`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
+  }
+  if (snowFlakes.length) {
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    for (const f of snowFlakes) ctx.fillRect(f.x, f.y, f.r * dpr, f.r * dpr);
+  }
+  if (raining && !cave && climate !== 'snow') {
     ctx.strokeStyle = 'rgba(190,210,245,0.6)'; ctx.lineWidth = Math.max(1.5, 1.5 * dpr);
     ctx.beginPath();
     for (const d of rainDrops) { ctx.moveTo(d.x, d.y); ctx.lineTo(d.x + d.len * 0.25 * dpr, d.y - d.len * dpr); }
@@ -694,6 +788,12 @@ function render(now) {
   requestAnimationFrame(render);
 }
 
+function npcMarker(n) {
+  if (stats?.turnins?.includes(n.id)) return '?';
+  if (stats?.offers?.includes(n.id)) return '!';
+  return VILLAGERS.has(n.id) ? null : 'talk';
+}
+
 function drawEntity(e, now, labels, bars, bubbles) {
   let x = e.rx * TS, y = e.ry * TS;
   if (e.attackAt && now - e.attackAt < 170) {
@@ -722,13 +822,14 @@ function drawEntity(e, now, labels, bars, bubbles) {
     if (e.bubble && now - e.bubbleAt < 4500) bubbles.push({ x: x + 16, y: y - 18, text: e.bubble });
   } else {
     const spawn = e.spawnAt ? Math.min(1, (now - e.spawnAt) / 400) : 1;
-    if (e.kind === 'bat') shadow(ctx, x, y, 6); else shadow(ctx, x, y, e.kind === 'boneking' ? 16 : 11);
+    const boss = BOSSES.has(e.kind);
+    if (e.kind === 'bat') shadow(ctx, x, y, 6); else shadow(ctx, x, y, boss ? 17 : e.kind === 'crab' || e.kind === 'toad' ? 10 : 11);
     ctx.globalAlpha = spawn;
     drawMonster(ctx, e.kind, x, y, e.dir, now, e.id, Math.max(flash, 1 - spawn));
     ctx.globalAlpha = 1;
-    const top = e.kind === 'boneking' ? -22 : -4;
+    const top = boss ? -24 : -4;
     if (e.hp < e.maxHp) bars.push({ x: x + 16, y: y + top, f: e.hp / e.maxHp });
-    if (e.kind === 'boneking') labels.push({ x: x + 16, y: y + top - 6, text: e.name, color: '#ff9cf0' });
+    if (boss) labels.push({ x: x + 16, y: y + top - 6, text: e.name, color: '#ff9cf0' });
   }
 }
 
@@ -739,7 +840,8 @@ function gatherLights(now, sky, cave, x0, y0, x1, y1) {
   for (let y = y0 - 3; y <= y1 + 3; y++) for (let x = x0 - 3; x <= x1 + 3; x++) {
     const t = tileAt(x, y);
     if (t === T.FIRE) lights.push({ x: x * TS + 16, y: y * TS + 16, r: 130 * flick(x), i: 1, color: 'rgba(255,140,50,A)' });
-    else if (t === T.TORCH) lights.push({ x: x * TS + 16, y: y * TS + 14, r: 115 * flick(x + y), i: 1, color: 'rgba(255,150,60,A)' });
+    else if (t === T.TORCH) lights.push({ x: x * TS + 16, y: y * TS + 14, r: 115 * flick(x + y), i: 1, color: map.theme === 'crypt' ? 'rgba(80,255,130,A)' : 'rgba(255,150,60,A)' });
+    else if (t === T.CHEST) lights.push({ x: x * TS + 16, y: y * TS + 16, r: 30, i: 0.5, color: 'rgba(255,215,80,A)' });
     else if (t === T.LANTERN) lights.push({ x: x * TS + 16, y: y * TS - 14, r: 95, i: 0.95, color: 'rgba(255,210,120,A)' });
   }
   for (const b of map.buildings || []) {
@@ -750,10 +852,11 @@ function gatherLights(now, sky, cave, x0, y0, x1, y1) {
     const cx = e.rx * TS + 16, cy = e.ry * TS + 16;
     if (e.type === 'player') {
       lights.push({ x: cx, y: cy, r: e.id === myId ? (cave ? 150 : 80) : (cave ? 110 : 55), i: 0.9, color: cave ? 'rgba(255,170,90,A)' : null });
-      if (e.weapon === 'runeblade') lights.push({ x: cx + 8, y: cy - 4, r: 46, i: 0.7, color: 'rgba(120,240,255,A)' });
-    } else if (e.kind === 'boneking') lights.push({ x: cx, y: cy, r: 80, i: 0.6, color: 'rgba(255,40,90,A)' });
+      const glow = { runeblade: 'rgba(120,240,255,A)', tidecaller: 'rgba(60,255,210,A)', frostbrand: 'rgba(190,235,255,A)' }[e.weapon];
+      if (glow) lights.push({ x: cx + 8, y: cy - 4, r: 46, i: 0.7, color: glow });
+    } else if (BOSSES.has(e.kind)) lights.push({ x: cx, y: cy, r: 90, i: 0.6, color: BOSS_LIGHT[e.kind] });
   }
-  for (const d of drops) if (d.kind === 'gold' || d.kind === 'runeblade') lights.push({ x: d.x * TS + 16, y: d.y * TS + 16, r: 26, i: 0.6, color: 'rgba(255,215,80,A)' });
+  for (const d of drops) if (d.kind !== 'potion') lights.push({ x: d.x * TS + 16, y: d.y * TS + 16, r: 26, i: 0.6, color: 'rgba(255,215,80,A)' });
   for (const f of fireflies) lights.push({ x: f.x, y: f.y, r: 16, i: 0.35, color: null });
   return lights;
 }
@@ -777,6 +880,8 @@ function buildMinimap() {
     [T.TREE]: '#1d4a1a', [T.DEAD_TREE]: '#4a3a2a', [T.ROCK]: '#6a6660', [T.CAVE_FLOOR]: '#5a5048', [T.CAVE_WALL]: '#151210', [T.TORCH]: '#ff9040',
     [T.STAIRS_DOWN]: '#c070ff', [T.STAIRS_UP]: '#c070ff', [T.WELL]: '#6a8aaa', [T.FIRE]: '#ff7020', [T.ROOF]: '#8a4c26', [T.WALL]: '#8a8278', [T.DOOR]: '#5a361a',
     [T.LANTERN]: '#ffd27a', [T.BARREL]: '#7a4e2a', [T.CRATE]: '#a07440',
+    [T.SNOW]: '#dfe8f0', [T.SNOW_TREE]: '#2a5a48', [T.ICE]: '#9cc8e4', [T.SWAMP]: '#4a5630', [T.MURK]: '#2e4228', [T.REEDS]: '#5e7030',
+    [T.SWAMP_TREE]: '#2a3a1e', [T.RUIN_FLOOR]: '#77736a', [T.RUIN_WALL]: '#4a463e', [T.PALM]: '#3a8a3a', [T.CHEST]: '#ffd700', [T.SIGN]: '#c4955e',
   };
   mmBase = document.createElement('canvas'); mmBase.width = map.w; mmBase.height = map.h;
   const m = mmBase.getContext('2d');
@@ -786,7 +891,17 @@ function buildMinimap() {
 function updateHud(now, phase, sky) {
   if (!myId || !map) return;
   $('clock').textContent = `${sky.night ? '☾' : '☀'} ${clockText(phase)}`;
-  $('mm-name').textContent = map.name;
+  if (me) {
+    let r = (map.regions || []).find((q) => me.x >= q.x0 && me.x <= q.x1 && me.y >= q.y0 && me.y <= q.y1);
+    if (!r && map.biomeGrid) r = map.biomeRegions?.[map.biomeGrid[me.y * map.w + me.x]];
+    const name = r ? r.name : map.name;
+    if (name !== region) {
+      if (region !== null && r) titleCard(r.name, r.sub || '');
+      region = name;
+    }
+    climate = r?.climate || null;
+  }
+  $('mm-name').textContent = region || map.name;
   $('online').textContent = `${online} online`;
   const mm = $('minimap'), m = mm.getContext('2d'), S = 4;
   m.imageSmoothingEnabled = false;
@@ -795,16 +910,20 @@ function updateHud(now, phase, sky) {
   m.save(); m.translate(Math.round(mm.width / 2 - cx * S), Math.round(mm.height / 2 - cy * S));
   m.drawImage(mmBase, 0, 0, map.w * S, map.h * S);
   m.strokeStyle = 'rgba(255,255,255,.5)'; m.lineWidth = 1; m.strokeRect(camX * S, camY * S, viewW * S, viewH * S);
-  for (const n of npcs) { m.fillStyle = '#ffd84a'; m.fillRect(n.rx * S, n.ry * S, S, S); }
+  for (const n of npcs) {
+    const mk = npcMarker(n);
+    m.fillStyle = mk === '?' ? '#7dff9b' : mk === '!' ? '#ffd23a' : '#d7b8ff';
+    m.fillRect(n.rx * S - (mk === '!' || mk === '?' ? 1 : 0), n.ry * S - (mk === '!' || mk === '?' ? 1 : 0), S + (mk === '!' || mk === '?' ? 2 : 0), S + (mk === '!' || mk === '?' ? 2 : 0));
+  }
   for (const e of ents.values()) {
     if (e.id === myId) continue;
-    m.fillStyle = e.type === 'monster' ? (e.kind === 'boneking' ? '#ff40c0' : '#ff4040') : '#7fd0ff';
+    m.fillStyle = e.type === 'monster' ? (BOSSES.has(e.kind) ? '#ff40c0' : '#ff4040') : '#7fd0ff';
     m.fillRect(e.rx * S, e.ry * S, S, S);
   }
   m.restore();
   m.fillStyle = '#fff'; m.strokeStyle = '#000'; m.lineWidth = 2;
   m.beginPath(); m.arc(mm.width / 2, mm.height / 2, 3.5, 0, Math.PI * 2); m.fill(); m.stroke();
-  const dark = map.id === 'cave' ? 0.35 : sky.dark * 0.5;
+  const dark = map.id !== 'overworld' ? 0.35 : sky.dark * 0.5;
   if (dark > 0) { m.fillStyle = `rgba(8,12,38,${dark})`; m.fillRect(0, 0, mm.width, mm.height); }
 
   const tgt = target && now < target.until ? ents.get(target.id) : null;

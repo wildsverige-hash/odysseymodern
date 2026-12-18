@@ -28,6 +28,7 @@
   <div id="minimap-wrap">
     <canvas id="minimap" width="168" height="168"></canvas>
     <div id="map-info" class="frame"><span id="clock"></span><span id="mm-name"></span><span id="online"></span></div>
+    <div id="quest-tracker" class="hidden"></div>
   </div>
 
   <div id="chat-wrap">
@@ -41,7 +42,7 @@
   </div>
 
   <div id="title-card"><div class="big"></div><div class="small"></div></div>
-  <div id="keys-hint">WASD move · Space attack · E talk · 1–6 items · B bag · Enter chat · Esc menu</div>
+  <div id="keys-hint">WASD move · Space attack · E interact · 1–6 items · B bag · Enter chat · Esc menu</div>
 
   <div id="bag" class="panel hidden">
     <div class="panel-head"><span>Character</span><button class="close" data-close="bag">✕</button></div>
@@ -60,6 +61,22 @@
     </div>
     <div id="inv"></div>
     <div class="hint">Click to use or equip. Right-click to sell while a shop is open.</div>
+  </div>
+
+  <div id="dialog" class="panel hidden">
+    <div class="panel-head"><span id="dlg-name"></span><button class="close" id="dlg-x" data-close="dialog">✕</button></div>
+    <div id="dlg-text"></div>
+    <div id="dlg-quest" class="hidden">
+      <div id="dlg-qtitle"></div>
+      <div id="dlg-qobj"></div>
+      <div id="dlg-qrew"></div>
+    </div>
+    <div class="dlg-buttons">
+      <button id="dlg-accept" class="primary">Accept quest</button>
+      <button id="dlg-complete" class="primary">Complete quest</button>
+      <button id="dlg-trade">Trade</button>
+      <button id="dlg-close">Farewell</button>
+    </div>
   </div>
 
   <div id="shop" class="panel hidden">

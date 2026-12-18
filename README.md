@@ -43,7 +43,7 @@ Players choose **Join online server** and enter the address. Put the server behi
 |---|---|
 | Arrows / WASD | Move |
 | Space | Attack the tile in front of you |
-| E | Talk to an NPC / open a shop |
+| E | Talk to an NPC, accept or hand in a quest, open a chest, read a sign |
 | Q | Drink a potion |
 | 1–6 | Use hotbar item |
 | B / I | Character and bag |
@@ -64,17 +64,26 @@ Chat commands: `/help`, `/who`, `/w <name> <text>` (whisper), `/g <text>` (globa
 
 ## Content
 
-- **Meadowby**: a safe town with a merchant, a smith, a guard, villagers who stroll around and chat, street lanterns, a well and a campfire. Monsters can't enter.
-- **Wildmark**: forests, a river with a bridge, slimes and wolves.
-- **Bone Hollow**: a dark cave with bats, skeletons and the boss **The Bone King**, who always drops a Runeblade.
+The overworld is 160×128 tiles, split into regions that each have their own look, monsters and weather:
+
+- **Meadowby**: the starting town, with a merchant, a smith, a guard and villagers. Monsters can't enter.
+- **The Meadows**: open fields with slimes and wolves.
+- **Whispering Woods**: dense forest with wolves and bandits. Bone Hollow, a cave with bats, skeletons and the boss **The Bone King**, lies to the north.
+- **The Old Ruins**: a crumbling village full of skeletons.
+- **Frostpeak**: snowfields with falling snow, frozen lakes, frost wolves, yetis and the boss **Frostjaw**. Frostpeak Camp has a ranger and a fur trader.
+- **The Mirelands**: a foggy swamp with toads, Witch Hilda's hut and **The Sunken Crypt**, a dungeon with ghouls and the boss **The Drowned Lord**.
+- **Saltmere and the Eastern Shore**: a harbour town with a pier, palms, crabs and a trader who sells elixirs and cutlasses.
+- **Quests**: 12 quests from 7 NPCs, including quest chains. A **!** above an NPC means a new quest, and **?** means a quest is ready to hand in. Active quests show under the minimap.
+- **Treasure chests**: 22 chests in 4 tiers spread across the world, each refilling 10 minutes after you open it. **Signposts** point the way.
+- Region title cards appear as you travel. Each town is a safe zone, and you wake up in the nearest one when you fall.
 - Levels, experience, gold, loot drops, weapons and armour, death and respawn.
 - Accounts with salted scrypt password hashes, saved in `data/accounts.json`.
 
 ## Architecture
 
 - `server/server.js`: authoritative Node.js server (HTTP + WebSocket, 10 ticks/s). It handles movement, combat, AI, shops, chat and saving.
-- `server/world.js`: map generation. The overworld is hand-laid with seeded randomness. The cave uses a cellular automaton.
-- `server/data.js`: monsters, items and shops. Add new content here.
+- `server/world.js`: map generation. The overworld combines noise-based biomes with hand-placed towns, roads, chests and signs. The dungeons use a cellular automaton.
+- `server/data.js`: monsters, items, shops and quests. Add new content here.
 - `client/art.js`: all tiles, buildings, characters and monsters, drawn procedurally.
 - `client/game.js`: rendering, camera, client-side prediction, interpolation, y-sorting and HUD.
 - `client/light.js`, `client/fx.js`, `client/audio.js`: lighting, particles and procedural audio.
