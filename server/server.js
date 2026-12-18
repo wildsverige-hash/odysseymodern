@@ -10,10 +10,15 @@ import { MONSTERS, ITEMS, SHOPS, xpForLevel } from './data.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const CLIENT_DIR = path.join(ROOT, 'client');
-const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
-const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
-const PORT = Number(process.env.PORT) || 3000;
 const TICK_MS = 100;
+
+// Starts a game server. Used both by the dedicated server (server/main.js)
+// and by the desktop app, which hosts a local server for offline/LAN play.
+export function startServer({ port = 3000, host, dataDir = path.join(ROOT, 'data'), log = console.log } = {}) {
+const DATA_DIR = dataDir;
+const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
+const timers = [];
+const every = (fn, ms) => timers.push(setInterval(fn, ms));
 
 // ---------- Accounts ----------
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -26,7 +31,7 @@ function saveAccounts() {
   fs.renameSync(ACCOUNTS_FILE + '.tmp', ACCOUNTS_FILE);
   accountsDirty = false;
 }
-setInterval(saveAccounts, 15000);
+every(saveAccounts, 15000);
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
 
 // ---------- World ----------
@@ -327,7 +332,7 @@ function login(ws, msg) {
 
 // ---------- Game loop ----------
 let tick = 0;
-setInterval(() => {
+every(() => {
   tick++;
   const now = Date.now();
   for (const mon of monsters.values()) {
@@ -452,7 +457,21 @@ wss.on('connection', (ws) => {
   });
 });
 
-server.listen(PORT, () => console.log(`Wildmark is running on http://localhost:${PORT}`));
-const shutdown = () => { for (const p of players.values()) persist(p); saveAccounts(); process.exit(0); };
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+function stop() {
+  for (const p of players.values()) persist(p);
+  saveAccounts();
+  timers.forEach(clearInterval);
+  for (const c of wss.clients) c.terminate();
+  wss.close();
+  server.close();
+}
+
+return new Promise((resolve, reject) => {
+  server.once('error', reject);
+  server.listen(port, host, () => {
+    const actual = server.address().port;
+    log(`Wildmark server running on port ${actual}`);
+    resolve({ port: actual, stop });
+  });
+});
+}

@@ -1,22 +1,41 @@
 # Wildmark Online
 
-An original top-down 2D MMORPG that runs in the browser, in the spirit of the classic tile-based online RPGs of the early 2000s. All code and art is written from scratch: every sprite and tile is drawn with code, no external image files.
+An original top-down 2D MMORPG, in the spirit of the classic tile-based online RPGs of the early 2000s. All code and art is written from scratch: every sprite and tile is drawn with code, no external image files.
 
-## Quick start
+Wildmark is a **desktop game** (Windows, macOS, Linux) built with Electron, made to be released on Steam. The same code also runs as a dedicated online server.
+
+## Run the game (development)
 
 1. Install **Node.js** (LTS) from https://nodejs.org
-2. Download this repository (green **Code** button → *Download ZIP*, or `git clone`) and unzip it.
-3. **Windows:** double-click `start.bat`. **Mac/Linux:** run `./start.sh`.
-4. Your browser opens http://localhost:3000. Enter a name and a password. A new name creates a new character.
-
-Or manually:
+2. In the project folder:
 
 ```bash
 npm install
 npm start
 ```
 
-Open several browser tabs to see multiple players at once. Friends on the same network can join via `http://<your-ip>:3000`.
+The game window opens. Choose **Play offline** to play on your own computer: the game hosts its own local server and saves to your user folder. Press **F11** or **Alt+Enter** for fullscreen and **Esc** for the menu.
+
+## Build the game for Steam
+
+```bash
+npm run dist:win
+```
+
+This creates `dist/win-unpacked/` with `Wildmark Online.exe`. That folder is what you upload to Steam as a depot. Use `npm run dist:mac` and `npm run dist:linux` for the other platforms. Each platform must be built on that operating system.
+
+**Steamworks (achievements, overlay, Steam name):** run `npm install steamworks.js`, then put your App ID in `desktop/steam.js`. Without it the game runs fine, just without Steam features.
+
+## Online multiplayer
+
+To let Steam players play together, run the dedicated server on a VPS (any Linux server with Node.js):
+
+```bash
+npm install --omit=dev
+PORT=3000 npm run server
+```
+
+Players choose **Join online server** and enter the address. Put the server behind HTTPS/WSS (e.g. Caddy or nginx) for a public release.
 
 ## Controls
 
@@ -47,5 +66,7 @@ Chat commands: `/help`, `/who`, `/w <name> <text>` (whisper), `/g <text>` (globa
 - `server/data.js`: monsters, items and shops. Add new content here.
 - `client/art.js`: all tiles, buildings, characters and monsters, drawn procedurally.
 - `client/game.js`: rendering, client-side prediction, interpolation, y-sorting and UI.
+- `desktop/`: the Electron app (window, local server, optional Steamworks).
+- `server/main.js`: dedicated server entry point.
 
 Environment variables: `PORT` (default 3000) and `DATA_DIR` (default `./data`).

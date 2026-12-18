@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wildmark Online</title>
 <link rel="stylesheet" href="style.css">
+<link rel="icon" href="favicon.png">
 </head>
 <body>
 <div id="app">
@@ -42,9 +43,26 @@
     <input id="name" placeholder="Name" maxlength="14" autocomplete="username" required>
     <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
     <div id="looks"></div>
+    <div class="server-row">
+      <select id="server-mode">
+        <option value="local">Play offline (this computer)</option>
+        <option value="online">Join online server</option>
+      </select>
+      <input id="server-addr" class="hidden" placeholder="Server address, e.g. play.example.com:3000">
+    </div>
     <button type="submit">Play</button>
     <div id="login-error"></div>
   </form>
+</div>
+<div id="menu" class="hidden">
+  <div class="menu-box">
+    <h1>Wildmark</h1>
+    <button id="menu-resume">Resume</button>
+    <button id="menu-fullscreen" class="desktop-only">Toggle fullscreen (F11)</button>
+    <button id="menu-logout">Log out</button>
+    <button id="menu-quit" class="desktop-only">Quit to desktop</button>
+    <div id="version"></div>
+  </div>
 </div>
 <script type="module" src="game.js"></script>
 </body>

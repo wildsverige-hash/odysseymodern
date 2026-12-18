@@ -1,17 +1,21 @@
 {
-  "name": "vildmark-online",
-  "version": "1.0.0",
-  "description": "Ett eget 2D-MMORPG i webbläsaren",
-  "main": "server/server.js",
+  "name": "wildmark-online",
+  "version": "0.1.0",
+  "description": "An original 2D online RPG",
+  "main": "desktop/main.js",
   "scripts": {
-    "start": "node server/server.js"
+    "start": "electron .",
+    "server": "node server/main.js",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/wildsverige-hash/odysseymodern.git"
   },
-  "author": "",
-  "license": "ISC",
+  "author": "Wildmark",
+  "license": "UNLICENSED",
   "bugs": {
     "url": "https://github.com/wildsverige-hash/odysseymodern/issues"
   },
@@ -20,5 +24,40 @@
     "ws": "^8.23.3"
   },
   "type": "module",
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "Wildmark Online",
+  "build": {
+    "appId": "com.wildmark.online",
+    "productName": "Wildmark Online",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "client/**",
+      "server/**",
+      "desktop/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/steamworks.js/**"
+    ],
+    "win": {
+      "target": "dir",
+      "icon": "desktop/icon.png"
+    },
+    "mac": {
+      "target": "dir",
+      "icon": "desktop/icon.png",
+      "category": "public.app-category.role-playing-games"
+    },
+    "linux": {
+      "target": "dir",
+      "icon": "desktop/icon.png",
+      "category": "Game"
+    }
+  }
 }

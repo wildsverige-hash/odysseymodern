@@ -34,15 +34,44 @@ LOOKS.forEach((_, i) => {
   $('looks').appendChild(c);
 });
 $('name').value = localStorage.getItem('vm_name') || '';
+const isDesktop = !!window.wildmark;
+if (isDesktop) {
+  document.body.classList.add('desktop');
+  window.wildmark.info().then((i) => {
+    $('version').textContent = `Version ${i.version}`;
+    if (i.steamName && !$('name').value) $('name').value = i.steamName.replace(/[^A-Za-z0-9_]/g, '').slice(0, 14);
+  });
+} else {
+  // In a plain browser the page is served by the game server itself
+  $('server-mode').classList.add('hidden');
+}
+$('server-mode').value = localStorage.getItem('vm_mode') || 'local';
+$('server-addr').value = localStorage.getItem('vm_addr') || '';
+const syncMode = () => $('server-addr').classList.toggle('hidden', $('server-mode').value !== 'online');
+$('server-mode').onchange = syncMode; syncMode();
+
+function serverUrl() {
+  if (isDesktop && $('server-mode').value === 'online') {
+    let a = $('server-addr').value.trim();
+    if (!a) return null;
+    if (!/^wss?:\/\//.test(a)) a = (/^(localhost|127\.|192\.168\.|10\.)/.test(a) ? 'ws://' : 'wss://') + a;
+    return a;
+  }
+  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
+}
 
 $('login-form').onsubmit = (e) => {
   e.preventDefault();
+  const url = serverUrl();
+  if (!url) { $('login-error').textContent = 'Enter a server address.'; return; }
+  localStorage.setItem('vm_mode', $('server-mode').value);
+  localStorage.setItem('vm_addr', $('server-addr').value.trim());
   $('login-error').textContent = 'Connecting…';
-  connect($('name').value.trim(), $('password').value);
+  connect(url, $('name').value.trim(), $('password').value);
 };
 
-function connect(name, password) {
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+function connect(url, name, password) {
+  ws = new WebSocket(url);
   ws.onopen = () => ws.send(JSON.stringify({ t: 'login', name, password, look }));
   ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
   ws.onclose = () => {
@@ -156,6 +185,12 @@ function openShop(m) {
 function closeShop() { $('shop').classList.add('hidden'); }
 $('shop-close').onclick = closeShop;
 
+// ---------- Menu ----------
+$('menu-resume').onclick = () => $('menu').classList.add('hidden');
+$('menu-fullscreen').onclick = () => window.wildmark?.toggleFullscreen();
+$('menu-logout').onclick = () => location.reload();
+$('menu-quit').onclick = () => window.wildmark?.quit();
+
 // ---------- Input ----------
 const chatInput = $('chat-input');
 chatInput.addEventListener('keydown', (e) => {
@@ -173,7 +208,10 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'q' || e.key === 'Q') {
     const k = stats && (stats.inv.potion ? 'potion' : stats.inv.bigpotion ? 'bigpotion' : null);
     if (k) send({ t: 'use', item: k });
-  } else if (e.key === 'Escape') closeShop();
+  } else if (e.key === 'Escape') {
+    if (!$('shop').classList.contains('hidden')) closeShop();
+    else $('menu').classList.toggle('hidden');
+  }
 });
 window.addEventListener('keyup', (e) => { const dir = KEYMAP[e.key]; if (dir) held.splice(held.indexOf(dir), 1); });
 window.addEventListener('blur', () => (held.length = 0));

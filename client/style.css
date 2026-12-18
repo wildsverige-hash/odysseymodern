@@ -45,3 +45,14 @@ h2 small { color: #a8987a; font-weight: normal; }
 #looks canvas.sel { border-color: #f0c870; }
 #login-error { color: #ff7b7b; min-height: 18px; text-align: center; }
 @media (max-width: 800px) { #app { flex-direction: column; } #side { width: 100%; height: 45vh; } }
+
+.server-row { display: flex; flex-direction: column; gap: 6px; }
+#login-form select { padding: 10px; font: inherit; background: #0e0b08; color: #e8dcc0; border: 1px solid #5a4630; }
+#menu { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.menu-box { display: flex; flex-direction: column; gap: 10px; width: 300px; padding: 24px; background: #1c1610; border: 3px solid #8a6a40; }
+.menu-box button { padding: 10px; font: inherit; font-size: 16px; background: #2b2219; color: #e8dcc0; border: 1px solid #5a4630; cursor: pointer; }
+.menu-box button:hover { background: #8a6a40; color: #fff; }
+#version { text-align: center; color: #8c7d62; font-size: 12px; }
+body:not(.desktop) .desktop-only { display: none; }
+body.desktop { user-select: none; }
+body.desktop input { user-select: text; }
