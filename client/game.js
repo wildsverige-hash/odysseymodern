@@ -1,6 +1,7 @@
 import {
   TS, T, drawGround, drawTallProp, buildingImage, buildingWindows, drawSmoke, shadow, drawHumanoid,
   drawMonster, drawNpc, drawItemIcon, drawButterfly, drawBird, setLampsOn, setMapTheme, LOOKS,
+  drawHero, drawHeroFlat, drawIcon, drawSpellIcon, RARITY_COLOR, CLASS_STYLE,
 } from './art.js';
 import { Particles, HIT_COLORS } from './fx.js';
 import { skyAt, clockText, applyLighting } from './light.js';
@@ -14,15 +15,16 @@ const BOSSES = new Set(['boneking', 'drowned', 'frostjaw']);
 const BOSS_LIGHT = { boneking: 'rgba(255,40,90,A)', drowned: 'rgba(60,255,200,A)', frostjaw: 'rgba(120,200,255,A)' };
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right' };
-const ITEM_NAMES = {
-  gold: 'Gold', potion: 'Healing Potion', bigpotion: 'Greater Potion', stick: 'Wooden Stick', dagger: 'Dagger', ironsword: 'Iron Sword',
-  steelaxe: 'Steel Axe', runeblade: 'Runeblade', cloth: 'Cloth Tunic', leather: 'Leather Armor', chain: 'Chainmail', plate: 'Plate Armor',
-  elixir: 'Elixir of Life', saber: 'Bandit Saber', cutlass: 'Sea Cutlass', tidecaller: 'Tidecaller', frostbrand: 'Frostbrand',
-  furcoat: 'Fur Coat', scalemail: 'Drowned Scale Mail',
+const GOOD_NAMES = { gold: 'Gold', potion: 'Healing Potion', bigpotion: 'Greater Potion', elixir: 'Troll Elixir', manapot: 'Mana Potion', bigmana: 'Greater Mana Potion' };
+const STAT_LABEL = {
+  str: 'Strength', dex: 'Dexterity', int: 'Intellect', vit: 'Vitality', hp: 'Health', mp: 'Mana', armor: 'Armour', spell: 'Spell Power',
+  crit: '% Critical Chance', critDmg: '% Critical Damage', dodge: '% Dodge', lifesteal: '% Lifesteal', spellPct: '% Spell Damage', meleePct: '% Weapon Damage',
+  healPct: '% Healing', burnChance: '% chance to Burn', poisonChance: '% chance to Poison', freezeChance: '% chance to Freeze', thorns: '% Thorns',
+  dotPct: '% Damage over Time', petPct: '% Minion Damage', healOnKill: '% Health on Kill', mpRegen: '% Mana Regeneration',
 };
+const SLOT_NAME = { weapon: 'Weapon', offhand: 'Off-hand', head: 'Head', chest: 'Chest', ring: 'Ring' };
 const MAP_SUBTITLES = { overworld: 'The Wildmark', cave: 'Where the dead do not rest', crypt: 'The water remembers' };
 const VILLAGERS = new Set(['npc_tove', 'npc_harald', 'npc_alva', 'npc_sailor']);
-const HEALS = ['potion', 'bigpotion', 'elixir'];
 const MOVE_MS = 150;
 // Trailer/screenshot mode: ?phase=0.9 locks the time of day, ?rain=1 forces rain
 const params = new URLSearchParams(location.search);
@@ -37,7 +39,10 @@ let dpr = 1, zoom = 2, viewW = 20, viewH = 15;
 let vignette = null;
 
 // ---------- state ----------
-let ws = null, previewWs = null, myId = null, map = null, me = null, stats = null;
+let ws = null, previewWs = null, myId = null, map = null, me = null;
+let char = null, vit = null, classes = null, spellDefs = {}, talentTree = null, myCls = null;
+const cds = {}; // spell id -> { start, ms }
+let gcdUntil = 0, spellFx = [];
 const ents = new Map();
 let npcs = [], drops = [], ghosts = [], slashes = [], floaters = [], butterflies = [], birds = [], fireflies = [], rainDrops = [];
 const particles = new Particles();
@@ -65,14 +70,51 @@ addEventListener('resize', resize);
 resize();
 
 // ---------- login screen ----------
-let look = Math.floor(Math.random() * LOOKS.length);
-LOOKS.forEach((_, i) => {
-  const c = document.createElement('canvas'); c.width = 32; c.height = 32;
-  drawHumanoid(c.getContext('2d'), 0, 0, i, 'down', 0, { weapon: 'stick' });
-  if (i === look) c.classList.add('sel');
-  c.onclick = () => { look = i; audio.init(); audio.play('ui'); document.querySelectorAll('#looks canvas').forEach((e) => e.classList.remove('sel')); c.classList.add('sel'); };
-  $('looks').appendChild(c);
-});
+let look = Number(localStorage.getItem('vm_look') ?? Math.floor(Math.random() * LOOKS.length)) % LOOKS.length;
+let pickCls = localStorage.getItem('vm_cls') || 'knight';
+const STARTER_G = {
+  knight: { w: 'sword:0', o: 'shield:0', c: 'plate:0' }, mage: { w: 'staff:0', o: 'orb:0', c: 'cloth:0' },
+  crusader: { w: 'mace:0', o: 'shield:0', c: 'plate:0' }, necromancer: { w: 'scythe:0', o: 'tome:0', c: 'cloth:0' },
+  rogue: { w: 'dagger:0', o: 'parry:0', c: 'leather:0' }, cleric: { w: 'mace:0', o: 'tome:0', c: 'cloth:0' },
+};
+function heroCanvas(c, cls, lk, g, dir = 'down') {
+  const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
+  drawHero(x, 0, 4, { look: lk, cls, g: g || {}, dir, step: 0 });
+}
+function renderLogin() {
+  const box = $('classes'); box.innerHTML = '';
+  for (const id of Object.keys(CLASS_STYLE)) {
+    const C = classes?.[id];
+    const card = document.createElement('div'); card.className = 'ccard' + (id === pickCls ? ' sel' : '');
+    const c = document.createElement('canvas'); c.width = 32; c.height = 32; heroCanvas(c, id, look, STARTER_G[id]);
+    const n = document.createElement('div'); n.textContent = C ? C.name : id[0].toUpperCase() + id.slice(1);
+    if (C) n.style.color = C.color;
+    card.append(c, n);
+    card.onclick = () => { pickCls = id; audio.init(); audio.play('ui'); renderLogin(); };
+    box.appendChild(card);
+  }
+  heroCanvas($('class-preview'), pickCls, look, STARTER_G[pickCls]);
+  const C = classes?.[pickCls];
+  $('ci-name').textContent = C ? C.name : pickCls;
+  $('ci-role').textContent = C ? `${C.role} · ${'★'.repeat(C.difficulty)}${'☆'.repeat(3 - C.difficulty)} difficulty · uses ${C.res === 'en' ? 'Energy' : 'Mana'}` : '';
+  $('ci-desc').textContent = C ? C.desc : '';
+  const sp = $('ci-spells'); sp.innerHTML = '';
+  for (const [id, S] of Object.entries(spellDefs)) {
+    if (S.cls !== pickCls) continue;
+    const c = document.createElement('canvas'); c.width = 32; c.height = 32; drawSpellIcon(c.getContext('2d'), id, S.color);
+    c.onmouseenter = (e) => showTip(e, spellTip(id, S)); c.onmouseleave = hideTip;
+    sp.appendChild(c);
+  }
+  const lb = $('looks'); lb.innerHTML = '';
+  LOOKS.forEach((_, i) => {
+    const c = document.createElement('canvas'); c.width = 32; c.height = 32; heroCanvas(c, pickCls, i, {});
+    if (i === look) c.classList.add('sel');
+    c.title = 'Appearance';
+    c.onclick = () => { look = i; audio.init(); audio.play('ui'); renderLogin(); };
+    lb.appendChild(c);
+  });
+}
+renderLogin();
 $('name').value = localStorage.getItem('vm_name') || '';
 const isDesktop = !!window.wildmark;
 if (isDesktop) {
@@ -123,7 +165,8 @@ $('login-form').onsubmit = (e) => {
 
 function connect(url, name, password) {
   ws = new WebSocket(url);
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'login', name, password, look }));
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'login', name, password, look, cls: pickCls }));
+  localStorage.setItem('vm_look', look); localStorage.setItem('vm_cls', pickCls);
   ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
   ws.onclose = () => {
     if (myId) { addChat(null, 'Connection lost. Reloading…', '#ff7b7b'); setTimeout(() => location.reload(), 2500); }
@@ -143,15 +186,24 @@ function onMessage(m) {
       clockOffset = m.serverTime - Date.now(); dayMs = m.dayMs; raining = m.rain; online = m.online;
       $('login').classList.add('hidden'); $('hud').classList.remove('hidden');
       $('pf-name').textContent = m.name;
+      myCls = m.cls;
+      $('pf-class').textContent = classes?.[m.cls]?.name || m.cls;
       map = null;
+      break;
+    case 'classes': classes = m.classes; spellDefs = m.spells; renderLogin(); break;
+    case 'talentTree': talentTree = m; break;
+    case 'char': onChar(m); break;
+    case 'vit': onVit(m); break;
+    case 'cd': cds[m.spell] = { start: performance.now(), ms: m.ms }; gcdUntil = performance.now() + 300; break;
+    case 'teleport':
+      if (me) { me.x = m.x; me.y = m.y; me.rx = m.x; me.ry = m.y; lastMoveSent = 0; }
       break;
     case 'clock': clockOffset = m.serverTime - Date.now(); dayMs = m.dayMs; raining = m.rain; break;
     case 'map': loadMap(m); break;
     case 'snap': applySnap(m); break;
-    case 'stats': onStats(m); break;
     case 'chat': addChat(m.from, m.text, m.color, m.id); break;
     case 'fx': onFx(m); break;
-    case 'shop': closeDialog(); openShop(m); break;
+    case 'shop': closeDialog(); openShop(m); openWin('inventory'); break;
     case 'dialog': openDialog(m); break;
     case 'weather':
       raining = m.rain;
@@ -191,7 +243,7 @@ function applySnap(m) {
       if (Math.abs(e.x - p.x) + Math.abs(e.y - p.y) > 2) { e.x = p.x; e.y = p.y; }
       const first = !me;
       me = e;
-      if (first && stats) { drawPortrait($('portrait')); drawPortrait($('bag-portrait')); }
+      if (first && char) { drawPortrait($('portrait')); drawPortrait($('doll')); }
     } else {
       if (e.x !== p.x || e.y !== p.y) footstep(p.x, p.y, false);
       Object.assign(e, p);
@@ -215,17 +267,36 @@ function applySnap(m) {
   drops = m.drops;
 }
 
-function onStats(s) {
-  const prev = stats;
-  stats = s;
-  if (prev && s.level > prev.level) {
+function onVit(v) {
+  const prev = vit;
+  vit = v;
+  if (prev && v.level > prev.level) {
     audio.play('levelup');
-    titleCard('Level Up!', `You are now level ${s.level}`);
+    titleCard('Level Up!', `You are now level ${v.level} · +1 talent point`);
     if (me) for (let i = 0; i < 40; i++) {
       particles.add({ x: me.x * TS + rnd(4, 28), y: me.y * TS + rnd(10, 30), vy: -rnd(40, 110), g: -10, life: rnd(700, 1400), size: rnd(1, 3), color: ['#ffe680', '#fff', '#ffc040'][i % 3], glow: true });
     }
   }
-  renderStats();
+  const bar = (id, a, b) => { $(id + 'bar').style.width = `${b ? Math.max(0, Math.min(1, a / b)) * 100 : 0}%`; $(id + 'text').textContent = `${a} / ${b}`; };
+  bar('hp', v.hp, v.maxHp); bar('en', v.en, v.maxEn); bar('mp', v.mp, v.maxMp);
+  $('xpbar').style.width = `${(v.xp / v.xpNext) * 100}%`;
+  $('xptext').textContent = `${Math.floor((v.xp / v.xpNext) * 100)}%  ·  ${v.xp} / ${v.xpNext}`;
+  $('pf-level').textContent = v.level;
+  if (char) updateSpellbarRes();
+}
+
+function onChar(c) {
+  const prev = char;
+  char = c;
+  if (prev && c.points > prev.points && c.level > prev.level) $('talent-alert').classList.remove('hidden');
+  $('talent-alert').classList.toggle('hidden', !(c.points > 0));
+  $('gold').textContent = c.gold;
+  if (classes) $('pf-class').textContent = classes[c.cls]?.name || c.cls;
+  drawPortrait($('portrait')); drawPortrait($('doll'));
+  renderQuests(c);
+  renderSpellbar(); renderPotbar();
+  renderInventory(); renderStatsTab(); renderTalents(); renderSpellbook();
+  if (!$('shop').classList.contains('hidden') && shopData) openShop(shopData);
 }
 
 function dist(x, y) { return me ? Math.abs(me.x - x) + Math.abs(me.y - y) : 99; }
@@ -252,8 +323,8 @@ function onFx(f) {
       particles.burst(cx, cy, f.crit ? 22 : 12, { colors, speed: f.crit ? 160 : 110, up: 40, g: 320, floor: cy + 14, size: 2, life: 650 });
       particles.burst(cx, cy, f.crit ? 10 : 5, { colors: ['#fff', '#ffe9a0'], shape: 'spark', speed: 220, g: 0, drag: 6, size: 1, life: 180, glow: true });
       floaters.push({ x: cx, y: cy - 10, text: String(f.value), color: f.color, born: now, crit: f.crit });
-      if (f.target === myId) { audio.play('hurt'); shake = Math.max(shake, 5); hurtFlash = 1; target = { id: f.src, until: now + 8000 }; }
-      else if (f.src === myId) { audio.play(f.crit ? 'crit' : 'hit'); shake = Math.max(shake, f.crit ? 6 : 2.5); target = { id: f.target, until: now + 8000 }; }
+      if (f.target === myId) { audio.play('hurt'); shake = Math.max(shake, 5); hurtFlash = 1; const sm = ents.get(f.src); if (sm && sm.type === 'monster' && !sm.ally && !(target && ents.get(target.id))) setTarget(f.src); }
+      else if (f.src === myId) { audio.play(f.crit ? 'crit' : 'hit'); shake = Math.max(shake, f.crit ? 6 : 2.5); if (ents.get(f.target)?.type === 'monster') { if (!target || target.id !== f.target) setTarget(f.target); else target.until = now + 30000; } }
       else audio.play('hit', volAt(f.x, f.y) * 0.6);
       break;
     }
@@ -272,13 +343,44 @@ function onFx(f) {
       if (target && target.id === f.id) target = null;
       break;
     }
-    case 'pickup':
-      particles.burst(cx, cy, 12, { colors: f.item === 'gold' ? ['#ffd700', '#fff3a0'] : ['#ff9cf0', '#fff'], speed: 70, up: 60, g: 120, size: 2, life: 600, glow: true });
+    case 'pickup': {
+      const gold = f.item === 'gold', col = gold ? '#ffd700' : f.r ? RARITY_COLOR[f.r] : '#ff9cf0';
+      particles.burst(cx, cy, 12, { colors: [col, '#fff'], speed: 70, up: 60, g: 120, size: 2, life: 600, glow: true });
       if (f.id === myId) {
-        audio.play(f.item === 'gold' ? 'coin' : 'item');
-        floaters.push({ x: cx, y: cy - 14, text: f.item === 'gold' ? `+${f.amount} gold` : ITEM_NAMES[f.item], color: f.item === 'gold' ? '#ffd700' : '#ff9cf0', born: now, small: true });
+        audio.play(gold ? 'coin' : 'item');
+        const label = gold ? `+${f.amount} gold` : f.name || GOOD_NAMES[f.item] || f.item;
+        floaters.push({ x: cx, y: cy - 14, text: label, color: col, born: now, small: true });
+        if (!gold) addChat(null, `You picked up ${label}.`, col, null, 'loot');
       }
       break;
+    }
+    case 'bigdrop': {
+      const col = RARITY_COLOR[f.r] || '#fff';
+      particles.burst(cx, cy, 40, { colors: [col, '#fff'], speed: 160, up: 140, g: 200, size: 3, life: 1200, glow: true });
+      particles.add({ x: cx, y: cy + 8, size: 36, life: 1000, color: col, shape: 'ring', glow: true });
+      if (dist(f.x, f.y) < 14) { audio.play('levelup'); shake = Math.max(shake, 4); }
+      break;
+    }
+    case 'coins':
+      particles.burst(cx, cy, 16, { colors: ['#ffd700', '#fff3a0'], speed: 80, up: 80, g: 220, size: 2, life: 700, glow: true });
+      if (f.id === myId) audio.play('coin');
+      break;
+    case 'equip': {
+      const col = RARITY_COLOR[f.r] || '#fff';
+      particles.add({ x: cx, y: cy + 10, size: 20, life: 600, color: col, shape: 'ring', glow: true });
+      for (let i = 0; i < 14; i++) particles.add({ x: cx + rnd(-10, 10), y: cy + rnd(0, 16), vy: -rnd(30, 70), life: rnd(500, 900), size: 2, color: col, glow: true });
+      if (f.id === myId) audio.play('item');
+      break;
+    }
+    case 'talent':
+      particles.add({ x: cx, y: cy + 12, size: 28, life: 900, color: '#ffd24a', shape: 'ring', glow: true });
+      for (let i = 0; i < 24; i++) particles.add({ x: cx + rnd(-12, 12), y: cy + rnd(0, 16), vy: -rnd(40, 100), g: -10, life: rnd(600, 1200), size: rnd(1, 3), color: ['#ffd24a', '#fff'][i % 2], glow: true });
+      if (f.id === myId) audio.play('levelup');
+      break;
+    case 'status':
+      floaters.push({ x: cx, y: cy - 18, text: f.text, color: f.color, born: now, small: true });
+      break;
+    case 'spell': onSpellFx(f, now); break;
     case 'levelup':
       particles.add({ x: cx, y: cy + 12, size: 26, life: 900, color: '#ffe680', shape: 'ring', glow: true });
       break;
@@ -297,6 +399,114 @@ function onFx(f) {
       break;
   }
 }
+const hexA = (hex, a) => { const n = parseInt((hex || '#ffffff').slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; };
+function onSpellFx(f, now) {
+  const c = f.color || '#ffffff', cx = f.x * TS + 16, cy = f.y * TS + 16;
+  const src = f.from && ents.get(f.from);
+  if (src) { src.attackAt = now; src.castAt = now; src.castColor = c; }
+  const v = volAt(f.x, f.y);
+  switch (f.shape) {
+    case 'bolt': case 'curse': {
+      const d = Math.abs(f.x - f.x0) + Math.abs(f.y - f.y0);
+      spellFx.push({ shape: 'bolt', x0: f.x0 * TS + 16, y0: f.y0 * TS + 12, x: cx, y: cy, color: c, born: now, dur: Math.min(400, d * 45) + 30, curse: f.shape === 'curse', spell: f.spell });
+      audio.play('swing', v);
+      break;
+    }
+    case 'beam':
+      spellFx.push({ shape: 'beam', x0: f.x0 * TS + 16, y0: f.y0 * TS + 12, x: cx, y: cy, color: c, born: now, dur: 380 });
+      particles.burst(cx, cy, 14, { colors: [c, '#fff'], speed: 90, g: 0, drag: 3, size: 2, life: 500, glow: true });
+      break;
+    case 'impact':
+      particles.burst(cx, cy, 18, { colors: [c, '#fff'], shape: 'spark', speed: 200, g: 0, drag: 5, size: 2, life: 350, glow: true });
+      particles.add({ x: cx, y: cy + 4, size: 16, life: 350, color: c, shape: 'ring', glow: true });
+      break;
+    case 'whirl':
+      spellFx.push({ shape: 'whirl', x: cx, y: cy, color: c, born: now, dur: 320 });
+      audio.play('swing', v);
+      break;
+    case 'nova':
+      spellFx.push({ shape: 'nova', x: cx, y: cy + 8, color: c, born: now, dur: 550, r: (f.r || 2) * TS + 16 });
+      particles.burst(cx, cy, 30, { colors: [c, '#fff'], speed: (f.r || 2) * 70, g: 0, drag: 2, size: 2, life: 600, glow: true });
+      if (v > 0.5) shake = Math.max(shake, 3);
+      audio.play('crit', v * 0.7);
+      break;
+    case 'meteor':
+      spellFx.push({ shape: 'meteor', x: cx, y: cy, color: c, born: now, dur: 550, r: (f.r || 1) * TS + 16 });
+      break;
+    case 'buff':
+      particles.add({ x: cx, y: cy + 10, size: 22, life: 700, color: c, shape: 'ring', glow: true });
+      for (let i = 0; i < 20; i++) particles.add({ x: cx + rnd(-10, 10), y: cy + rnd(4, 16), vy: -rnd(40, 90), life: rnd(500, 1000), size: 2, color: c, glow: true });
+      audio.play('levelup', v * 0.5);
+      break;
+    case 'heal':
+      particles.add({ x: cx, y: cy + 10, size: 18, life: 600, color: c, shape: 'ring', glow: true });
+      for (let i = 0; i < 18; i++) particles.add({ x: cx + rnd(-10, 10), y: cy + rnd(-4, 14), vy: -rnd(20, 60), life: rnd(500, 1000), size: 2, color: [c, '#ffffff'][i % 2], glow: true });
+      audio.play('potion', v * 0.6);
+      break;
+    case 'blink':
+      for (const [bx, by] of [[f.x0 * TS + 16, f.y0 * TS + 16], [cx, cy]]) {
+        particles.burst(bx, by, 22, { colors: [c, '#fff'], speed: 110, g: 0, drag: 4, size: 2, life: 450, glow: true });
+        particles.add({ x: bx, y: by + 6, size: 14, life: 400, color: c, shape: 'ring', glow: true });
+      }
+      audio.play('portal', v * 0.6);
+      break;
+    case 'summon':
+      spellFx.push({ shape: 'summon', x: cx, y: cy + 12, color: c, born: now, dur: 900 });
+      particles.burst(cx, cy + 10, 24, { colors: [c, '#3a6a2a'], speed: 60, up: 60, g: 100, size: 2, life: 800, glow: true });
+      break;
+  }
+}
+function drawSpellFx(now) {
+  spellFx = spellFx.filter((e) => now - e.born < e.dur + 50);
+  ctx.globalCompositeOperation = 'lighter';
+  for (const e of spellFx) {
+    const t = Math.max(0, Math.min(1, (now - e.born) / e.dur));
+    if (e.shape === 'bolt') {
+      if (t >= 1) {
+        if (!e.done) { e.done = true; particles.burst(e.x, e.y, 16, { colors: [e.color, '#fff'], speed: 120, g: 0, drag: 4, size: 2, life: 400, glow: true }); particles.add({ x: e.x, y: e.y + 4, size: 14, life: 300, color: e.color, shape: 'ring', glow: true }); }
+        continue;
+      }
+      const bx = e.x0 + (e.x - e.x0) * t, by = e.y0 + (e.y - e.y0) * t - Math.sin(t * Math.PI) * 6;
+      const g = ctx.createRadialGradient(bx, by, 0, bx, by, 9);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, hexA(e.color, 0.9)); g.addColorStop(1, hexA(e.color, 0));
+      ctx.fillStyle = g; ctx.fillRect(bx - 9, by - 9, 18, 18);
+      particles.add({ x: bx + rnd(-2, 2), y: by + rnd(-2, 2), vx: rnd(-10, 10), vy: rnd(-10, 10), life: 300, size: 2, color: e.color, glow: true });
+    } else if (e.shape === 'beam') {
+      ctx.strokeStyle = hexA(e.color, 0.8 * (1 - t)); ctx.lineWidth = 4 * (1 - t) + 1;
+      ctx.beginPath(); ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x, e.y); ctx.stroke();
+      ctx.strokeStyle = `rgba(255,255,255,${0.7 * (1 - t)})`; ctx.lineWidth = 1; ctx.stroke();
+    } else if (e.shape === 'whirl') {
+      ctx.strokeStyle = hexA(e.color, 0.9 * (1 - t)); ctx.lineWidth = 4 * (1 - t) + 1;
+      ctx.beginPath(); ctx.arc(e.x, e.y + 4, 22 + t * 12, t * Math.PI * 3, t * Math.PI * 3 + Math.PI * 1.4); ctx.stroke();
+    } else if (e.shape === 'nova') {
+      ctx.strokeStyle = hexA(e.color, 0.9 * (1 - t)); ctx.lineWidth = 6 * (1 - t) + 1;
+      ctx.beginPath(); ctx.ellipse(e.x, e.y, e.r * t, e.r * t * 0.6, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = hexA(e.color, 0.15 * (1 - t)); ctx.fill();
+    } else if (e.shape === 'meteor') {
+      if (t < 1) {
+        const my = e.y - (1 - t) * 220, mx = e.x - (1 - t) * 90;
+        const g = ctx.createRadialGradient(mx, my, 0, mx, my, 14);
+        g.addColorStop(0, '#fff'); g.addColorStop(0.4, hexA(e.color, 0.95)); g.addColorStop(1, hexA(e.color, 0));
+        ctx.fillStyle = g; ctx.fillRect(mx - 14, my - 14, 28, 28);
+        particles.add({ x: mx, y: my, vx: rnd(-20, 20), vy: -rnd(10, 40), life: 400, size: 3, color: ['#ffb040', e.color][Math.floor(Math.random() * 2)], glow: true });
+        ctx.strokeStyle = hexA(e.color, 0.5 * t); ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.ellipse(e.x, e.y + 8, e.r * 0.9, e.r * 0.5, 0, 0, Math.PI * 2); ctx.stroke();
+      } else if (!e.done) {
+        e.done = true; e.dur += 500; e.born = now - e.dur + 500;
+        particles.burst(e.x, e.y, 60, { colors: [e.color, '#ffb040', '#fff'], speed: 220, up: 80, g: 260, size: 3, life: 900, glow: true });
+        particles.burst(e.x, e.y + 6, 20, { colors: ['rgba(80,60,50,0.7)'], shape: 'smoke', g: -30, speed: 60, size: 6, life: 1000 });
+        particles.add({ x: e.x, y: e.y + 8, size: e.r, life: 500, color: e.color, shape: 'ring', glow: true });
+        if (me && Math.abs(me.x * TS - e.x) < 400) shake = Math.max(shake, 8);
+        audio.play('thunder', volAt(e.x / TS, e.y / TS) * 0.6);
+      }
+    } else if (e.shape === 'summon') {
+      ctx.strokeStyle = hexA(e.color, 0.8 * (1 - t)); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(e.x, e.y, 14, 6, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = hexA(e.color, 0.25 * (1 - t)); ctx.fill();
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
 function dirTo(e, f) {
   const dx = f.x - e.x, dy = f.y - e.y;
   if (Math.abs(dx) + Math.abs(dy) !== 1) return null;
@@ -313,14 +523,17 @@ function footstep(x, y, mine) {
 }
 
 // ---------- HUD ----------
-function addChat(from, text, color, id) {
+let chatTab = 'all';
+function addChat(from, text, color, id, ch) {
   const div = document.createElement('div');
+  div.dataset.ch = ch || (from ? 'all' : 'sys');
   if (color) div.style.color = color;
   if (from) { const b = document.createElement('b'); b.textContent = `${from}: `; div.appendChild(b); }
   div.appendChild(document.createTextNode(text));
   const box = $('chat');
+  if (chatTab !== 'all' && div.dataset.ch !== chatTab) div.style.display = 'none';
   box.appendChild(div);
-  while (box.children.length > 120) box.firstChild.remove();
+  while (box.children.length > 150) box.firstChild.remove();
   box.scrollTop = box.scrollHeight;
   setTimeout(() => div.classList.add('old'), 12000);
   if (id && from) {
@@ -330,56 +543,320 @@ function addChat(from, text, color, id) {
     else if (id !== myId) audio.play('chat');
   }
 }
+document.querySelectorAll('.ctab').forEach((t) => (t.onclick = () => {
+  chatTab = t.dataset.ch;
+  document.querySelectorAll('.ctab').forEach((o) => o.classList.toggle('sel', o === t));
+  for (const d of $('chat').children) d.style.display = chatTab === 'all' || d.dataset.ch === chatTab ? '' : 'none';
+  $('chat').scrollTop = $('chat').scrollHeight;
+}));
 
-function iconCanvas(kind) {
+// ---------- icons ----------
+function iconCanvas(item) {
   const c = document.createElement('canvas'); c.width = 32; c.height = 32;
-  drawItemIcon(c.getContext('2d'), kind, 0, 0);
+  drawIcon(c.getContext('2d'), item);
   return c;
 }
+function spellCanvas(id, color) {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  drawSpellIcon(c.getContext('2d'), id, color || '#ffffff', 64);
+  return c;
+}
+function gearOf(c) {
+  const g = {};
+  for (const [slot, k] of [['weapon', 'w'], ['offhand', 'o'], ['head', 'h'], ['chest', 'c']]) { const it = c?.eq?.[slot]; if (it) { g[k] = it.b; g[k + 'r'] = it.r; } }
+  return g;
+}
 function drawPortrait(c) {
-  const x = c.getContext('2d'); x.clearRect(0, 0, 32, 32);
-  if (me) drawHumanoid(x, 0, 2, me.look, 'down', 0, { weapon: stats?.weapon, armor: stats?.armor });
+  const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
+  if (!char) return;
+  drawHero(x, 0, c.width === 48 ? 10 : 4, { look: me?.look ?? look, cls: char.cls, g: gearOf(char), dir: 'down', step: 0 });
 }
 
-let hotbarItems = [];
-function renderStats() {
-  const s = stats;
-  $('hpbar').style.width = `${(s.hp / s.maxHp) * 100}%`;
-  $('hptext').textContent = `${s.hp} / ${s.maxHp}`;
-  $('xpbar').style.width = `${(s.xp / s.xpNext) * 100}%`;
-  $('pf-level').textContent = s.level;
-  $('gold').textContent = s.gold;
-  $('st-level').textContent = s.level; $('st-atk').textContent = s.atk; $('st-def').textContent = s.def; $('st-gold').textContent = s.gold;
-  for (const [slot, key] of [['eq-weapon', s.weapon], ['eq-armor', s.armor]]) {
-    const el = $(slot); el.innerHTML = ''; el.appendChild(iconCanvas(key)); el.title = ITEM_NAMES[key];
+// ---------- tooltips ----------
+const tip = $('tooltip');
+function showTip(e, html) { tip.innerHTML = html; tip.classList.remove('hidden'); moveTip(e); }
+function moveTip(e) {
+  const r = tip.getBoundingClientRect();
+  let x = e.clientX + 16, y = e.clientY + 12;
+  if (x + r.width > innerWidth - 6) x = e.clientX - r.width - 12;
+  if (y + r.height > innerHeight - 6) y = innerHeight - r.height - 6;
+  tip.style.left = `${x}px`; tip.style.top = `${y}px`;
+}
+function hideTip() { tip.classList.add('hidden'); }
+addEventListener('mousemove', (e) => { if (!tip.classList.contains('hidden')) moveTip(e); });
+const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+function statLines(stats) {
+  const out = [];
+  for (const [k, v] of Object.entries(stats || {})) {
+    if (k === 'dmg') out.push(['dmg', `${v[0]}–${v[1]} Damage`, (v[0] + v[1]) / 2]);
+    else out.push([k, `+${v} ${STAT_LABEL[k] || k}`.replace('+' + v + ' %', `+${v}%`), v]);
   }
-  drawPortrait($('portrait')); drawPortrait($('bag-portrait'));
-  renderQuests(s);
-
-  const order = (k) => (HEALS.includes(k) ? HEALS.indexOf(k) : 3);
-  hotbarItems = Object.keys(s.inv).sort((a, b) => order(a) - order(b)).slice(0, 6);
-  const slots = $('slots'); slots.innerHTML = '';
-  for (let i = 0; i < 6; i++) slots.appendChild(makeSlot(hotbarItems[i], s.inv[hotbarItems[i]], i + 1));
-  const inv = $('inv'); inv.innerHTML = '';
-  for (const [k, n] of Object.entries(s.inv)) inv.appendChild(makeSlot(k, n));
-  for (let i = Object.keys(s.inv).length; i < 12; i++) inv.appendChild(makeSlot(null));
+  return out;
 }
-function makeSlot(k, n, key) {
-  const el = document.createElement('div'); el.className = 'slot';
-  if (key) { const kk = document.createElement('span'); kk.className = 'key'; kk.textContent = key; el.appendChild(kk); }
-  if (!k) { el.classList.add('empty'); return el; }
-  el.title = ITEM_NAMES[k];
-  el.appendChild(iconCanvas(k));
-  const c = document.createElement('span'); c.className = 'count'; c.textContent = n > 1 ? n : ''; el.appendChild(c);
-  el.onclick = () => useItem(k, el);
-  el.oncontextmenu = (e) => { e.preventDefault(); if (!$('shop').classList.contains('hidden')) { send({ t: 'sell', item: k }); audio.play('coin'); } };
+function itemTip(it, opts = {}) {
+  if (!it) return '';
+  if (!it.b) {
+    return `<div class="tn">${esc(it.name)}</div><div class="tt">Consumable</div><div>${esc(it.desc || '')}</div>${it.n > 1 ? `<div class="tt">Stack: ${it.n}</div>` : ''}<div class="tv">Sells for ${it.value} gold</div>`;
+  }
+  const col = RARITY_COLOR[it.r] || '#fff';
+  let h = `<div class="tn" style="color:${col}">${esc(it.name)}</div>`;
+  h += `<div class="tt">${it.r[0].toUpperCase() + it.r.slice(1)} ${SLOT_NAME[it.slot] || it.slot} · Item level ${it.tier + 1}</div>`;
+  const cur = opts.compare && char?.eq?.[it.slot];
+  const curStats = cur && cur.uid !== it.uid ? Object.fromEntries(statLines(cur.stats).map(([k, , v]) => [k, v])) : null;
+  for (const [k, line, v] of statLines(it.stats)) {
+    const isBase = !it.affixes?.includes(k);
+    let cmp = '';
+    if (curStats) { const d = v - (curStats[k] || 0); if (Math.abs(d) >= 0.5) cmp = ` <span class="${d > 0 ? 'cmp-up' : 'cmp-dn'}">(${d > 0 ? '+' : ''}${Math.round(d)})</span>`; }
+    h += `<div class="${isBase ? 'ts' : 'ta'}">${esc(line)}${cmp}</div>`;
+  }
+  if (curStats) for (const [k, v] of Object.entries(curStats)) if (!(k in (it.stats || {}))) h += `<div class="cmp-dn">−${Math.round(v)} ${esc(STAT_LABEL[k] || 'Damage')}</div>`;
+  if (it.lore) h += `<div class="tl">“${esc(it.lore)}”</div>`;
+  if (it.maxD) h += `<div class="tt" style="color:${it.d <= 0 ? '#ff5040' : it.d < it.maxD * 0.25 ? '#ffb040' : ''}">Durability ${it.d} / ${it.maxD}${it.d <= 0 ? ' — BROKEN' : ''}</div>`;
+  if (it.req) h += `<div class="${vit && vit.level < it.req ? 'tr' : 'tt'}">Requires level ${it.req}</div>`;
+  if (it.classes) h += `<div class="${char && classes && !it.classes.includes(classes[char.cls]?.name) ? 'tr' : 'tc'}">Classes: ${it.classes.join(', ')}</div>`;
+  if (opts.price != null) h += `<div class="tv">Price: ${opts.price} gold</div>`;
+  else if (it.value != null) h += `<div class="tv">Sells for ${it.value} gold</div>`;
+  if (curStats) h += `<div class="tt">Compared with your ${esc(cur.name)}</div>`;
+  return h;
+}
+function spellTip(id, S, live) {
+  const res = S.res === 'en' ? 'Energy' : 'Mana';
+  return `<div class="tn" style="color:${S.color}">${esc(S.name)}${S.ult ? ' <span style="color:#ffb040">(Ultimate)</span>' : ''}</div>
+    <div class="tt">${live ? live.cost : S.cost} ${res} · ${live ? +live.cd.toFixed(1) : S.cd}s cooldown${S.range ? ` · Range ${S.range}` : ''}</div>
+    <div>${esc(S.desc)}</div>${S.ult ? '<div class="tl">Unlocked by a tier 4 talent.</div>' : !live ? `<div class="tt">Learned at level ${S.lvl}</div>` : ''}`;
+}
+
+// ---------- action bar ----------
+function renderSpellbar() {
+  const bar = $('spellbar'); bar.innerHTML = '';
+  const list = char.spells;
+  for (let i = 0; i < 6; i++) {
+    const sp = list[i];
+    const el = document.createElement('div'); el.className = 'aslot';
+    const k = document.createElement('span'); k.className = 'key'; k.textContent = i + 1; el.appendChild(k);
+    if (!sp) { el.classList.add('empty'); bar.appendChild(el); continue; }
+    if (sp.ult) el.classList.add('ult');
+    el.dataset.spell = sp.id;
+    el.appendChild(spellCanvas(sp.id, sp.color));
+    const cost = document.createElement('span'); cost.className = 'cost' + (sp.res === 'en' ? ' en' : ''); cost.textContent = sp.cost || ''; el.appendChild(cost);
+    const cd = document.createElement('canvas'); cd.className = 'cd'; cd.width = 50; cd.height = 50; el.appendChild(cd);
+    const ct = document.createElement('span'); ct.className = 'cdtext'; el.appendChild(ct);
+    el.onclick = () => castSlot(i);
+    el.onmouseenter = (e) => showTip(e, spellTip(sp.id, sp, sp)); el.onmouseleave = hideTip;
+    bar.appendChild(el);
+  }
+  updateSpellbarRes();
+}
+function updateSpellbarRes() {
+  if (!char || !vit) return;
+  for (const el of $('spellbar').children) {
+    const sp = char.spells.find((q) => q.id === el.dataset.spell);
+    if (sp) el.classList.toggle('nores', (sp.res === 'en' ? vit.en : vit.mp) < sp.cost);
+  }
+}
+function updateCooldowns(now) {
+  for (const el of $('spellbar').children) {
+    const id = el.dataset.spell; if (!id) continue;
+    const c = cds[id], cv = el.querySelector('.cd'), ct = el.querySelector('.cdtext');
+    const x = cv.getContext('2d'); x.clearRect(0, 0, 50, 50);
+    let left = 0, frac = 0;
+    if (c) { left = c.ms - (now - c.start); frac = left / c.ms; }
+    if (left <= 0 && now < gcdUntil) { left = gcdUntil - now; frac = left / 300; }
+    if (left > 0) {
+      x.fillStyle = 'rgba(0,0,0,.62)'; x.beginPath(); x.moveTo(25, 25);
+      x.arc(25, 25, 40, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); x.closePath(); x.fill();
+      ct.textContent = left > 1000 ? Math.ceil(left / 1000) : '';
+      el.dataset.wasCd = '1';
+    } else {
+      ct.textContent = '';
+      if (el.dataset.wasCd) { el.dataset.wasCd = ''; el.classList.remove('used'); void el.offsetWidth; el.classList.add('used'); }
+    }
+  }
+}
+function castSlot(i) {
+  const sp = char?.spells[i];
+  if (!sp || !me || me.dead) return;
+  const c = cds[sp.id];
+  if (c && performance.now() - c.start < c.ms - 80) { audio.play('ui'); return; }
+  send({ t: 'cast', spell: sp.id });
+  const el = $('spellbar').children[i];
+  if (el) { el.classList.remove('used'); void el.offsetWidth; el.classList.add('used'); }
+}
+const POTS = [['Q', 'heal', ['potion', 'bigpotion', 'elixir']], ['R', 'mana', ['manapot', 'bigmana']]];
+function renderPotbar() {
+  const bar = $('potbar'); bar.innerHTML = '';
+  for (const [key, kind, keys] of POTS) {
+    const el = document.createElement('div'); el.className = 'aslot';
+    const k = document.createElement('span'); k.className = 'key'; k.textContent = key; el.appendChild(k);
+    let best = null, n = 0;
+    for (const it of char.inv) if (it && !it.b && keys.includes(it.k)) { n += it.n; if (!best || keys.indexOf(it.k) < keys.indexOf(best.k)) best = it; }
+    if (!best) { el.classList.add('empty'); el.appendChild(iconCanvas(keys[0])); }
+    else {
+      el.appendChild(iconCanvas(best.k));
+      const c = document.createElement('span'); c.className = 'count'; c.textContent = n; el.appendChild(c);
+      el.onmouseenter = (e) => showTip(e, itemTip(best)); el.onmouseleave = hideTip;
+    }
+    el.onclick = () => quaff(kind, el);
+    bar.appendChild(el);
+  }
+}
+function quaff(kind, el) {
+  send({ t: 'quaff', kind });
+  el = el || $('potbar').children[kind === 'mana' ? 1 : 0];
+  if (el) { el.classList.remove('used'); void el.offsetWidth; el.classList.add('used'); }
+}
+
+// ---------- character window ----------
+let curTab = 'inventory';
+function openWin(tab, toggle) {
+  const w = $('charwin');
+  if (toggle && !w.classList.contains('hidden') && curTab === tab) { w.classList.add('hidden'); hideTip(); audio.play('ui'); return; }
+  curTab = tab;
+  document.querySelectorAll('#charwin .tab').forEach((t) => t.classList.toggle('sel', t.dataset.tab === tab));
+  document.querySelectorAll('#charwin .tabpage').forEach((t) => t.classList.toggle('sel', t.id === 'tab-' + tab));
+  w.classList.remove('hidden'); audio.play('ui');
+}
+document.querySelectorAll('#charwin .tab').forEach((t) => (t.onclick = () => openWin(t.dataset.tab)));
+document.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => openWin(b.dataset.open, true)));
+$('talent-alert').onclick = () => openWin('talents');
+
+let dragFrom = null;
+function itemSlot(it, cls) {
+  const el = document.createElement('div'); el.className = cls;
+  if (!it) return el;
+  el.appendChild(iconCanvas(it.b ? it : it.k));
+  if (it.r && it.r !== 'common') el.classList.add('r-' + it.r);
+  if (it.b && it.d <= 0) el.classList.add('broken');
+  else if (it.b && it.d < it.maxD * 0.25) el.classList.add('dur-low');
+  if (it.n > 1) { const c = document.createElement('span'); c.className = 'count'; c.textContent = it.n; el.appendChild(c); }
   return el;
 }
-function useItem(k, el) {
-  if (!k) return;
-  send({ t: 'use', item: k });
-  if (el) { el.classList.remove('used'); void el.offsetWidth; el.classList.add('used'); }
-  if (!HEALS.includes(k)) audio.play('item');
+function renderInventory() {
+  const inv = $('inv'); inv.innerHTML = '';
+  char.inv.forEach((it, i) => {
+    const el = itemSlot(it, 'islot');
+    el.draggable = !!it;
+    if (it) {
+      el.onmouseenter = (e) => showTip(e, itemTip(it, { compare: !!it.b }));
+      el.onmouseleave = hideTip;
+      el.onclick = (e) => {
+        hideTip();
+        if (e.shiftKey) { send({ t: 'drop', slot: i }); audio.play('ui'); return; }
+        send({ t: 'use', slot: i });
+        if (!it.b) audio.play('potion');
+      };
+      el.oncontextmenu = (e) => {
+        e.preventDefault(); hideTip();
+        if (!$('shop').classList.contains('hidden')) { send({ t: 'sell', slot: i }); audio.play('coin'); }
+        else addChat(null, 'Visit a merchant to sell items. Shift-click drops an item.', '#c8b890');
+      };
+      el.ondragstart = (e) => { dragFrom = i; el.classList.add('drag'); hideTip(); e.dataTransfer.effectAllowed = 'move'; };
+      el.ondragend = () => { el.classList.remove('drag'); dragFrom = null; };
+    }
+    el.ondragover = (e) => { if (dragFrom !== null) { e.preventDefault(); el.classList.add('over'); } };
+    el.ondragleave = () => el.classList.remove('over');
+    el.ondrop = (e) => { e.preventDefault(); el.classList.remove('over'); if (dragFrom !== null && dragFrom !== i) { send({ t: 'swap', a: dragFrom, b: i }); audio.play('ui'); } };
+    inv.appendChild(el);
+  });
+  $('inv-count').textContent = `${char.inv.filter(Boolean).length} / ${char.inv.length} slots used`;
+  document.querySelectorAll('.paperdoll .eq-slot').forEach((slotEl) => {
+    const slot = slotEl.dataset.slot, it = char.eq[slot];
+    const fresh = itemSlot(it, 'eq-slot');
+    fresh.dataset.slot = slot;
+    if (!it) { const i = document.createElement('i'); i.textContent = SLOT_NAME[slot]; fresh.appendChild(i); }
+    else {
+      fresh.onmouseenter = (e) => showTip(e, itemTip(it) + '<div class="tt">Click to unequip</div>');
+      fresh.onmouseleave = hideTip;
+      fresh.onclick = () => { hideTip(); send({ t: 'unequip', slot }); audio.play('ui'); };
+    }
+    slotEl.replaceWith(fresh);
+  });
+}
+function srow(label, val) { return `<div class="srow"><span>${label}</span><b>${val}</b></div>`; }
+function renderStatsTab() {
+  const s = char.stats, C = classes?.[char.cls];
+  $('st-attr').innerHTML = srow('Class', C?.name || char.cls) + srow('Level', char.level) + srow('Strength', s.str) + srow('Dexterity', s.dex) + srow('Intellect', s.int) + srow('Vitality', s.vit)
+    + srow('Health', vit?.maxHp ?? '') + srow(C?.res === 'en' ? 'Energy' : 'Mana', C?.res === 'en' ? vit?.maxEn ?? '' : vit?.maxMp ?? '');
+  $('st-combat').innerHTML = srow('Weapon damage', `${s.dmg[0]}–${s.dmg[1]}`) + srow('Spell power', s.spell) + srow('Armour', s.armor)
+    + srow('Critical chance', `${s.crit}%`) + srow('Critical damage', `${s.critDmg}%`) + srow('Dodge', `${s.dodge}%`) + srow('Lifesteal', `${s.lifesteal}%`)
+    + (s.melee ? srow('Weapon damage bonus', `+${s.melee}%`) : '') + (s.spellPct ? srow('Spell damage bonus', `+${s.spellPct}%`) : '') + (s.heal ? srow('Healing bonus', `+${s.heal}%`) : '');
+  const r = char.record;
+  $('st-record').innerHTML = srow('Monsters slain', r.kills) + srow('Bosses slain', r.bossKills) + srow('Deaths', r.deaths)
+    + srow('K/D', r.deaths ? (r.kills / r.deaths).toFixed(1) : r.kills) + srow('Gold', char.gold);
+  const worn = Object.values(char.eq).filter(Boolean);
+  const low = worn.filter((it) => it.d < it.maxD * 0.25).length;
+  $('st-repair').innerHTML = srow('Repair cost', `${char.repairCost} gold`) + (low ? `<div class="srow" style="color:#ffb040">${low} item(s) nearly broken</div>` : '');
+}
+$('btn-repair').onclick = () => { send({ t: 'repair' }); };
+$('shop-repair').onclick = () => { send({ t: 'repair' }); };
+
+const FX_GLYPH = {
+  hpPct: ['heart', '#ff5a5a'], defPct: ['shield', '#9aa8c0'], thorns: ['sun', '#d0a060'], meleePct: ['sword', '#ffb040'], bleed: ['drop', '#d02020'],
+  execute: ['mark', '#ff3030'], healOnKill: ['heart', '#7dff9b'], enOnKill: ['horn', '#8aff6a'], enPct: ['horn', '#6adf3a'], enRegen: ['leaf', '#6adf3a'],
+  critPct: ['dagger', '#ffe060'], dmgPct: ['sword', '#ff7040'], burnChance: ['flame', '#ff7020'], spellPct: ['star', '#c08aff'], shatter: ['flake', '#9ae0ff'],
+  mpPct: ['orb', '#4a8aff'], mpRegen: ['drop', '#4a8aff'], cdr: ['star', '#ffffff'], lifesteal: ['heart', '#c02040'], cheatDeath: ['wings', '#fff6c0'],
+  healPct: ['cross', '#7dff9b'], manaOnHit: ['orb', '#7ab0ff'], dotPct: ['skull', '#6aff4a'], petPct: ['skull', '#c8ffb0'], petHp: ['heart', '#c8ffb0'],
+  manaOnKill: ['orb', '#9a4aff'], critDmg: ['mark', '#ffe060'], poisonChance: ['drop', '#8aff40'], cleaveHit: ['sword', '#ffffff'], dodge: ['cloak', '#d0d0ff'], dex: ['step', '#8a6aff'],
+};
+function talentGlyph(t) {
+  const fx = t.fx || {};
+  if (fx.spell) return [fx.spell, spellDefs[fx.spell]?.color];
+  for (const k of Object.keys(fx)) { const id = k.split('_')[0]; if (spellDefs[id]) return [id, spellDefs[id].color]; }
+  for (const k of Object.keys(fx)) if (FX_GLYPH[k]) return FX_GLYPH[k];
+  return ['star', '#ffd24a'];
+}
+function renderTalents() {
+  if (!talentTree) return;
+  $('tal-points').textContent = `${char.points} talent point${char.points === 1 ? '' : 's'} available`;
+  $('btn-respec').textContent = `Reset talents (${char.respecCost} gold)`;
+  const box = $('tal-trees'); box.innerHTML = '';
+  talentTree.trees.forEach((tree) => {
+    const spent = tree.talents.reduce((n, t) => n + (char.talents[t.id] || 0), 0);
+    const div = document.createElement('div'); div.className = 'tree';
+    div.innerHTML = `<h4>${esc(tree.name)}</h4><div class="tdesc">${esc(tree.desc || '')}</div><div class="spent">${spent} points spent</div>`;
+    for (let tier = 0; tier < 4; tier++) {
+      const row = document.createElement('div'); row.className = 'tier';
+      for (const t of tree.talents.filter((q) => q.tier === tier)) {
+        const rank = char.talents[t.id] || 0, need = talentTree.tierReq[tier];
+        const unlocked = spent >= need && char.level >= 1;
+        const el = document.createElement('div'); el.className = 'tal';
+        if (tier === 3) el.classList.add('ultimate');
+        const [gid, gcol] = talentGlyph(t);
+        el.appendChild(spellCanvas(gid, gcol));
+        const rk = document.createElement('span'); rk.className = 'rank'; rk.textContent = `${rank}/${t.max}`; el.appendChild(rk);
+        if (!unlocked && !rank) el.classList.add('locked');
+        else if (rank >= t.max) el.classList.add('max');
+        else if (char.points > 0) el.classList.add('can');
+        else if (rank) el.classList.add('some');
+        const ultSpell = t.fx?.spell && spellDefs[t.fx.spell];
+        el.onmouseenter = (e) => showTip(e, `<div class="tn" style="color:#ffd24a">${esc(t.name)}</div><div class="tt">Rank ${rank} / ${t.max}${tier ? ` · Requires ${need} points in ${esc(tree.name)}` : ''}</div><div>${esc(t.desc)}</div>`
+          + (ultSpell ? `<hr style="border-color:#3c2f20">${spellTip(t.fx.spell, ultSpell)}` : '')
+          + (char.points > 0 && unlocked && rank < t.max ? '<div class="tc">Click to learn</div>' : ''));
+        el.onmouseleave = hideTip;
+        el.onclick = () => { if (char.points > 0 && unlocked && rank < t.max) { send({ t: 'talent', id: t.id }); audio.play('item'); } else audio.play('ui'); };
+        row.appendChild(el);
+      }
+      div.appendChild(row);
+    }
+    box.appendChild(div);
+  });
+}
+$('btn-respec').onclick = () => { if (confirm(`Reset all talents for ${char.respecCost} gold?`)) send({ t: 'respec' }); };
+function renderSpellbook() {
+  const box = $('spellbook'); box.innerHTML = '';
+  const known = new Map(char.spells.map((s) => [s.id, s]));
+  for (const [id, S] of Object.entries(spellDefs)) {
+    if (S.cls !== char.cls) continue;
+    const live = known.get(id);
+    const div = document.createElement('div'); div.className = 'sb' + (live ? '' : ' locked');
+    div.appendChild(spellCanvas(id, S.color));
+    const t = document.createElement('div');
+    const keyIdx = char.spells.findIndex((s) => s.id === id);
+    t.innerHTML = `<div class="n">${esc(S.name)}${keyIdx >= 0 && keyIdx < 6 ? ` <small>[${keyIdx + 1}]</small>` : ''}${S.ult ? ' <small style="color:#ffb040">Ultimate</small>' : ''}</div>`
+      + `<div class="m">${live ? live.cost : S.cost} ${S.res === 'en' ? 'Energy' : 'Mana'} · ${live ? +live.cd.toFixed(1) : S.cd}s${live ? '' : S.ult ? ' · Talent' : ` · Level ${S.lvl}`}</div><div class="d">${esc(S.desc)}</div>`;
+    div.appendChild(t);
+    box.appendChild(div);
+  }
 }
 
 // ---------- quests & dialog ----------
@@ -419,24 +896,34 @@ $('dlg-complete').onclick = () => { if (dialogQuest) send({ t: 'quest', action: 
 $('dlg-trade').onclick = () => { send({ t: 'trade' }); closeDialog(); };
 $('dlg-close').onclick = () => { closeDialog(); audio.play('ui'); };
 
+let shopData = null;
 function openShop(m) {
+  shopData = m;
   $('shop-title').textContent = m.npc;
   const box = $('shop-items'); box.innerHTML = '';
   for (const it of m.items) {
     const row = document.createElement('div'); row.className = 'shop-item';
-    if (stats && stats.gold < it.price) row.classList.add('poor');
-    const stat = it.atk ? `Attack +${it.atk}` : it.def ? `Defense +${it.def}` : it.heal ? `Heals ${it.heal}` : '';
+    const gold = char ? char.gold : 0;
+    if (gold < it.price) row.classList.add('poor');
+    const lvlLow = it.req && vit && vit.level < it.req;
+    const wrongCls = it.classes && char && classes && !it.classes.includes(classes[char.cls]?.name);
     const name = document.createElement('div'); name.className = 'name';
-    const n1 = document.createElement('div'); n1.textContent = it.name;
-    const n2 = document.createElement('div'); n2.className = 'stat'; n2.textContent = stat;
+    const n1 = document.createElement('div'); n1.textContent = it.name; if (it.r) n1.style.color = RARITY_COLOR[it.r];
+    const n2 = document.createElement('div'); n2.className = 'stat';
+    n2.textContent = it.b ? statLines(it.stats).slice(0, 2).map((l) => l[1]).join(' · ') + (it.req > 1 ? ` · Lv ${it.req}` : '') : it.desc || '';
+    if (lvlLow || wrongCls) n2.style.color = '#ff7a6a';
     name.append(n1, n2);
     const price = document.createElement('span'); price.className = 'price'; price.textContent = `${it.price} g`;
-    row.append(iconCanvas(it.key), name, price);
-    row.onclick = () => { send({ t: 'buy', item: it.key }); audio.play(stats && stats.gold >= it.price ? 'buy' : 'ui'); };
+    const ic = iconCanvas(it.b ? it : it.k);
+    row.append(ic, name, price);
+    row.onmouseenter = (e) => showTip(e, itemTip(it, { compare: !!it.b, price: it.price }));
+    row.onmouseleave = hideTip;
+    row.onclick = () => { send({ t: 'buy', key: it.key }); audio.play(gold >= it.price ? 'buy' : 'ui'); };
     box.appendChild(row);
   }
   $('shop').classList.remove('hidden');
 }
+new MutationObserver(() => $('hud').classList.toggle('shopping', !$('shop').classList.contains('hidden'))).observe($('shop'), { attributes: true });
 document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { $(b.dataset.close).classList.add('hidden'); audio.play('ui'); }));
 
 let titleTimer = 0;
@@ -467,28 +954,55 @@ addEventListener('keydown', (e) => {
   if (!myId || document.activeElement === chatInput) return;
   const dir = KEYMAP[e.key];
   if (dir) { if (!held.includes(dir)) held.push(dir); e.preventDefault(); return; }
-  if (e.key === ' ') { e.preventDefault(); if (!e.repeat) send({ t: 'attack' }); }
-  else if (e.key === 'Enter') { e.preventDefault(); chatInput.focus(); }
-  else if (e.key === 'e' || e.key === 'E') {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k === ' ') { e.preventDefault(); if (!e.repeat) send({ t: 'attack' }); }
+  else if (k === 'Enter') { e.preventDefault(); chatInput.focus(); }
+  else if (k === 'e') {
     if (!$('dialog').classList.contains('hidden') && dialogQuest) {
       if (dialogQuest.mode === 'offer') $('dlg-accept').click(); else if (dialogQuest.mode === 'turnin') $('dlg-complete').click(); else closeDialog();
     } else if (!$('dialog').classList.contains('hidden')) closeDialog();
     else send({ t: 'interact' });
   }
-  else if (e.key === 'q' || e.key === 'Q') {
-    const k = stats && HEALS.find((h) => stats.inv[h]);
-    if (k) useItem(k, $('slots').children[hotbarItems.indexOf(k)]);
-  } else if (e.key >= '1' && e.key <= '6') {
-    const i = Number(e.key) - 1; useItem(hotbarItems[i], $('slots').children[i]);
-  } else if (e.key === 'b' || e.key === 'B' || e.key === 'i' || e.key === 'I') {
-    $('bag').classList.toggle('hidden'); audio.play('ui');
-  } else if (e.key === 'Escape') {
+  else if (k === 'q') quaff('heal');
+  else if (k === 'r') quaff('mana');
+  else if (k >= '1' && k <= '6') { if (!e.repeat) castSlot(Number(k) - 1); }
+  else if (k === 'Tab') { e.preventDefault(); cycleTarget(); }
+  else if (k === 'b' || k === 'i') openWin('inventory', true);
+  else if (k === 'c') openWin('stats', true);
+  else if (k === 't') openWin('talents', true);
+  else if (k === 'p') openWin('spells', true);
+  else if (k === 'Escape') {
+    hideTip();
     if (!$('dialog').classList.contains('hidden')) closeDialog();
     else if (!$('shop').classList.contains('hidden')) $('shop').classList.add('hidden');
-    else if (!$('bag').classList.contains('hidden')) $('bag').classList.add('hidden');
+    else if (!$('charwin').classList.contains('hidden')) $('charwin').classList.add('hidden');
     else $('menu').classList.toggle('hidden');
     audio.play('ui');
   }
+});
+function setTarget(id) {
+  target = { id, until: performance.now() + 30000 };
+  send({ t: 'target', id });
+}
+function cycleTarget() {
+  if (!me) return;
+  const list = [...ents.values()].filter((e) => e.type === 'monster' && !e.ally && dist(e.x, e.y) <= 8)
+    .sort((a, b) => dist(a.x, a.y) - dist(b.x, b.y));
+  if (!list.length) return;
+  const i = target ? list.findIndex((e) => e.id === target.id) : -1;
+  setTarget(list[(i + 1) % list.length].id);
+  audio.play('ui');
+}
+canvas.addEventListener('mousedown', (e) => {
+  if (!myId || !map) return;
+  const wx = (e.clientX * dpr) / zoom / TS + camX, wy = (e.clientY * dpr) / zoom / TS + camY;
+  let best = null, bd = 1.2;
+  for (const en of ents.values()) {
+    if (en.type !== 'monster' || en.ally) continue;
+    const d = Math.hypot(en.rx + 0.5 - wx, en.ry + 0.4 - wy);
+    if (d < bd) { bd = d; best = en; }
+  }
+  if (best) setTarget(best.id);
 });
 addEventListener('keyup', (e) => { const dir = KEYMAP[e.key]; if (dir && held.includes(dir)) held.splice(held.indexOf(dir), 1); });
 addEventListener('blur', () => (held.length = 0));
@@ -624,6 +1138,10 @@ function simulate(dt, now, sky) {
 
 // ---------- rendering ----------
 function render(now) {
+  try { frame(now); } catch (err) { console.error(err); }
+  requestAnimationFrame(render);
+}
+function frame(now) {
   const dt = Math.min(50, now - lastFrame); lastFrame = now;
   const phase = forcePhase ?? ((((Date.now() + clockOffset) % dayMs) + dayMs) % dayMs) / dayMs;
   if (forceRain !== null) raining = forceRain;
@@ -636,7 +1154,7 @@ function render(now) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#07060a'; ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingEnabled = false;
-  if (!map) { requestAnimationFrame(render); return; }
+  if (!map) return;
 
   const sx = shake > 0.2 ? rnd(-shake, shake) : 0, sy = shake > 0.2 ? rnd(-shake, shake) : 0;
   const camPX = Math.round((camX * TS + sx) * zoom) / zoom, camPY = Math.round((camY * TS + sy) * zoom) / zoom;
@@ -649,8 +1167,30 @@ function render(now) {
   }
   for (const d of drops) {
     const bob = Math.sin(now / 300 + d.x) * 2;
+    const r = d.r, col = r ? RARITY_COLOR[r] : null;
+    if (r === 'epic' || r === 'legendary') {
+      // Loot beam so good drops are seen from afar
+      const h = r === 'legendary' ? 90 : 60, bx = d.x * TS + 16, by = d.y * TS + 20;
+      const g = ctx.createLinearGradient(0, by - h, 0, by);
+      g.addColorStop(0, hexA(col, 0)); g.addColorStop(1, hexA(col, 0.6 + 0.2 * Math.sin(now / 200)));
+      ctx.fillStyle = g; ctx.fillRect(bx - 4, by - h, 8, h);
+      ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = hexA(col, 0.5); ctx.fillRect(bx - 1, by - h * 0.8, 2, h * 0.8); ctx.globalCompositeOperation = 'source-over';
+      if (Math.random() < 0.15) particles.add({ x: bx + rnd(-4, 4), y: by - rnd(0, 10), vy: -rnd(20, 50), life: 900, size: 2, color: col, glow: true });
+    }
     shadow(ctx, d.x * TS, d.y * TS - 2, 7);
-    drawItemIcon(ctx, d.kind, d.x * TS, d.y * TS - 4 + bob);
+    if (col && r !== 'common') {
+      ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = hexA(col, 0.25 + 0.1 * Math.sin(now / 250));
+      ctx.beginPath(); ctx.ellipse(d.x * TS + 16, d.y * TS + 26, 12, 5, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
+    }
+    if (d.kind === 'item') drawIcon(ctx, { b: d.b, r: d.r }, d.x * TS, d.y * TS - 4 + bob);
+    else drawIcon(ctx, d.kind, d.x * TS, d.y * TS - 4 + bob);
+  }
+  // Target ring under the selected enemy
+  const tsel = target && ents.get(target.id);
+  if (tsel && tsel.type === 'monster') {
+    const tx = tsel.rx * TS + 16, ty = tsel.ry * TS + 28, pulse = 1 + 0.08 * Math.sin(now / 150);
+    ctx.strokeStyle = 'rgba(255,70,50,.9)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(tx, ty, 13 * pulse, 5 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
   }
 
   // Y-sorted world objects
@@ -682,6 +1222,12 @@ function render(now) {
   } });
   for (const b of butterflies) sprites.push({ y: b.y / TS + 0.3, draw: () => drawButterfly(ctx, b.x, b.y, now, b.color, b.seed) });
   sprites.sort((a, b) => a.y - b.y).forEach((s) => s.draw());
+  // Ghost of the player on top so trees and roofs never hide you completely
+  if (me && !me.dead) {
+    ctx.globalAlpha = 0.3;
+    drawHeroFlat(ctx, me.rx * TS, me.ry * TS, { look: me.look, cls: me.cls, g: me.g, dir: me.dir, step: me.moving ? (Math.floor(me.walk * 2) % 2) + 1 : 0 });
+    ctx.globalAlpha = 1;
+  }
 
   // Slash arcs
   ctx.globalCompositeOperation = 'lighter';
@@ -692,6 +1238,7 @@ function render(now) {
     ctx.beginPath(); ctx.arc(s.x - Math.cos(ang) * 14, s.y - Math.sin(ang) * 14, 16, ang - 1.1 + t * 0.8, ang + 0.4 + t * 0.9); ctx.stroke();
   }
   ctx.globalCompositeOperation = 'source-over';
+  drawSpellFx(now);
   particles.draw(ctx, false);
   for (const b of birds) drawBird(ctx, b.x, b.y, now, b.seed, b.y + 46);
 
@@ -741,7 +1288,7 @@ function render(now) {
   for (const b of bars) {
     const [bx, by] = toS(b.x, b.y), w = 28 * zoom, h = Math.max(3, 2 * zoom);
     ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillRect(bx - w / 2 - 1, by - 1, w + 2, h + 2);
-    ctx.fillStyle = b.f > 0.5 ? '#4ade4a' : b.f > 0.25 ? '#e0c030' : '#e04040'; ctx.fillRect(bx - w / 2, by, w * b.f, h);
+    ctx.fillStyle = b.ally ? '#7ab0ff' : b.f > 0.5 ? '#4ade4a' : b.f > 0.25 ? '#e0c030' : '#e04040'; ctx.fillRect(bx - w / 2, by, w * b.f, h);
     ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.fillRect(bx - w / 2, by, w * b.f, Math.max(1, h / 3));
   }
   ctx.font = `${Math.round(13 * dpr)}px Pixelify, sans-serif`;
@@ -784,13 +1331,13 @@ function render(now) {
   }
 
   if (now - lastHud > 120) { lastHud = now; updateHud(now, phase, sky); }
+  if (char) updateCooldowns(now);
   if (now - lastAmb > 500) { lastAmb = now; updateAmbience(sky, cave); }
-  requestAnimationFrame(render);
 }
 
 function npcMarker(n) {
-  if (stats?.turnins?.includes(n.id)) return '?';
-  if (stats?.offers?.includes(n.id)) return '!';
+  if (char?.turnins?.includes(n.id)) return '?';
+  if (char?.offers?.includes(n.id)) return '!';
   return VILLAGERS.has(n.id) ? null : 'talk';
 }
 
@@ -811,25 +1358,99 @@ function drawEntity(e, now, labels, bars, bubbles) {
     if (e.dead) {
       ctx.globalAlpha = 0.6;
       ctx.save(); ctx.translate(x + 16, y + 24); ctx.rotate(Math.PI / 2); ctx.translate(-x - 16, -y - 24);
-      drawHumanoid(ctx, x, y, e.look, 'right', 0, { armor: e.armor });
+      drawHero(ctx, x, y, { look: e.look, cls: e.cls, g: e.g, dir: 'right', step: 0 });
       ctx.restore(); ctx.globalAlpha = 1;
     } else {
+      if (e.g?.lg) legendaryAura(x, y, now);
+      statusUnder(e, x, y, now);
       shadow(ctx, x, y);
-      drawHumanoid(ctx, x, y, e.look, e.dir, step, { weapon: e.weapon, armor: e.armor, flash });
+      if (e.castAt && now - e.castAt < 300) {
+        const t = (now - e.castAt) / 300;
+        ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = hexA(e.castColor, 0.35 * (1 - t));
+        ctx.beginPath(); ctx.arc(x + 16, y + 14, 14 + t * 6, 0, Math.PI * 2); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
+      }
+      drawHero(ctx, x, y, { look: e.look, cls: e.cls, g: e.g, dir: e.dir, step, flash });
+      statusOver(e, x, y, now);
     }
-    labels.push({ x: x + 16, y: y - 6, text: e.name, color: e.id === myId ? '#ffffff' : '#fff2c0' });
+    const tag = classes?.[e.cls];
+    labels.push({ x: x + 16, y: y - 8, text: `${e.name}`, color: e.id === myId ? '#ffffff' : tag?.color || '#fff2c0' });
     if (e.hp < e.maxHp && !e.dead) bars.push({ x: x + 16, y: y + 34, f: e.hp / e.maxHp });
     if (e.bubble && now - e.bubbleAt < 4500) bubbles.push({ x: x + 16, y: y - 18, text: e.bubble });
   } else {
     const spawn = e.spawnAt ? Math.min(1, (now - e.spawnAt) / 400) : 1;
     const boss = BOSSES.has(e.kind);
     if (e.kind === 'bat') shadow(ctx, x, y, 6); else shadow(ctx, x, y, boss ? 17 : e.kind === 'crab' || e.kind === 'toad' ? 10 : 11);
+    statusUnder(e, x, y, now);
     ctx.globalAlpha = spawn;
     drawMonster(ctx, e.kind, x, y, e.dir, now, e.id, Math.max(flash, 1 - spawn));
     ctx.globalAlpha = 1;
+    statusOver(e, x, y, now);
     const top = boss ? -24 : -4;
-    if (e.hp < e.maxHp) bars.push({ x: x + 16, y: y + top, f: e.hp / e.maxHp });
-    if (boss) labels.push({ x: x + 16, y: y + top - 6, text: e.name, color: '#ff9cf0' });
+    const isTgt = target && target.id === e.id;
+    if (e.hp < e.maxHp || isTgt) bars.push({ x: x + 16, y: y + top, f: e.hp / e.maxHp, ally: e.ally });
+    if (boss) labels.push({ x: x + 16, y: y + top - 6, text: `${e.name} · Lv ${e.lv}`, color: '#ff9cf0' });
+    else if (isTgt) labels.push({ x: x + 16, y: y + top - 4, text: `${e.name} · ${e.lv}`, color: lvColor(e.lv) });
+  }
+}
+
+function lvColor(lv) {
+  const d = (lv || 1) - (vit?.level || 1);
+  return d >= 5 ? '#ff4040' : d >= 3 ? '#ff9a40' : d >= -2 ? '#ffe680' : d >= -6 ? '#7dff7d' : '#a0a0a0';
+}
+function legendaryAura(x, y, now) {
+  ctx.globalCompositeOperation = 'lighter';
+  const a = 0.25 + 0.12 * Math.sin(now / 220);
+  const g = ctx.createRadialGradient(x + 16, y + 26, 2, x + 16, y + 26, 18);
+  g.addColorStop(0, `rgba(255,170,60,${a})`); g.addColorStop(1, 'rgba(255,120,20,0)');
+  ctx.fillStyle = g; ctx.fillRect(x - 4, y + 10, 40, 30);
+  ctx.globalCompositeOperation = 'source-over';
+  if (Math.random() < 0.2) particles.add({ x: x + 16 + rnd(-10, 10), y: y + 26, vy: -rnd(20, 50), life: rnd(500, 900), size: rnd(1, 2), color: ['#ffb040', '#ffe080'][Math.floor(Math.random() * 2)], glow: true });
+}
+const BUFF_AURA = { warcry: '#ffb040', unbreakable: '#ffe680', divineshield: '#fff6c0', wrath: '#ffc020', evasion: '#d0d0ff', arcanesurge: '#d08aff' };
+function statusUnder(e, x, y, now) {
+  for (const s of e.st || []) {
+    const c = BUFF_AURA[s];
+    if (!c) continue;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = hexA(c, 0.6 + 0.2 * Math.sin(now / 150)); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(x + 16, y + 28, 14, 5, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = hexA(c, 0.12); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    if (Math.random() < 0.1) particles.add({ x: x + 16 + rnd(-12, 12), y: y + 28, vy: -rnd(20, 40), life: 600, size: 1, color: c, glow: true });
+    if (s === 'divineshield' || s === 'unbreakable') {
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = hexA(c, 0.5); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(x + 16, y + 15, 17, 0, Math.PI * 2); ctx.stroke(); ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+}
+function statusOver(e, x, y, now) {
+  const st = e.st || [];
+  if (!st.length) return;
+  const cx = x + 16, cy = y + 16;
+  for (const s of st) {
+    if (s === 'stun') {
+      for (let i = 0; i < 3; i++) {
+        const a = now / 200 + (i * Math.PI * 2) / 3;
+        ctx.fillStyle = '#ffe680'; ctx.fillRect(Math.round(cx + Math.cos(a) * 9) - 1, Math.round(y - 2 + Math.sin(a) * 3) - 1, 3, 3);
+      }
+    } else if (s === 'slow') {
+      ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(120,200,255,0.18)'; ctx.fillRect(x + 6, y + 4, 20, 26); ctx.globalCompositeOperation = 'source-over';
+      if (Math.random() < 0.08) particles.add({ x: cx + rnd(-10, 10), y: cy + rnd(-8, 10), vy: 15, life: 600, size: 1, color: '#c8f0ff', glow: true });
+    } else if (s === 'burn') {
+      if (Math.random() < 0.35) particles.add({ x: cx + rnd(-8, 8), y: cy + rnd(-2, 12), vy: -rnd(20, 50), life: rnd(300, 600), size: rnd(1, 3), color: ['#ff7020', '#ffb040', '#ffe080'][Math.floor(Math.random() * 3)], glow: true });
+    } else if (s === 'poison' || s === 'curse') {
+      if (Math.random() < 0.15) particles.add({ x: cx + rnd(-8, 8), y: cy + rnd(-4, 10), vy: -rnd(10, 25), life: 700, size: 2, color: s === 'curse' ? '#6aff4a' : '#8aff40', glow: true });
+    } else if (s === 'bleed') {
+      if (Math.random() < 0.12) particles.add({ x: cx + rnd(-6, 6), y: cy + rnd(-4, 6), vy: rnd(10, 30), g: 200, life: 500, size: 1, color: '#c01010', floor: y + 29 });
+    } else if (s === 'holy') {
+      if (Math.random() < 0.15) particles.add({ x: cx + rnd(-10, 10), y: y + 28, vy: -rnd(20, 40), life: 600, size: 1, color: '#ffe680', glow: true });
+    } else if (s === 'renew' || s === 'hymn') {
+      if (Math.random() < 0.12) particles.add({ x: cx + rnd(-10, 10), y: cy + rnd(0, 12), vy: -rnd(15, 35), life: 800, size: 2, color: '#7dff9b', glow: true });
+    } else if (s === 'vuln') {
+      const b = Math.sin(now / 150) * 1.5;
+      ctx.strokeStyle = '#ff2040'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(cx, y - 8 + b, 4, 0, Math.PI * 2); ctx.moveTo(cx - 6, y - 8 + b); ctx.lineTo(cx + 6, y - 8 + b); ctx.moveTo(cx, y - 14 + b); ctx.lineTo(cx, y - 2 + b); ctx.stroke();
+    }
   }
 }
 
@@ -852,11 +1473,16 @@ function gatherLights(now, sky, cave, x0, y0, x1, y1) {
     const cx = e.rx * TS + 16, cy = e.ry * TS + 16;
     if (e.type === 'player') {
       lights.push({ x: cx, y: cy, r: e.id === myId ? (cave ? 150 : 80) : (cave ? 110 : 55), i: 0.9, color: cave ? 'rgba(255,170,90,A)' : null });
-      const glow = { runeblade: 'rgba(120,240,255,A)', tidecaller: 'rgba(60,255,210,A)', frostbrand: 'rgba(190,235,255,A)' }[e.weapon];
-      if (glow) lights.push({ x: cx + 8, y: cy - 4, r: 46, i: 0.7, color: glow });
+      if (e.g?.lg) lights.push({ x: cx, y: cy, r: 60, i: 0.75, color: 'rgba(255,170,60,A)' });
+      else if (e.g?.wr === 'epic') lights.push({ x: cx + 8, y: cy - 4, r: 40, i: 0.6, color: 'rgba(200,120,255,A)' });
+      if (e.g?.w?.startsWith('staff')) lights.push({ x: cx + 9, y: cy - 14, r: 34, i: 0.6, color: null });
     } else if (BOSSES.has(e.kind)) lights.push({ x: cx, y: cy, r: 90, i: 0.6, color: BOSS_LIGHT[e.kind] });
   }
-  for (const d of drops) if (d.kind !== 'potion') lights.push({ x: d.x * TS + 16, y: d.y * TS + 16, r: 26, i: 0.6, color: 'rgba(255,215,80,A)' });
+  for (const d of drops) {
+    if (d.kind === 'item' && d.r !== 'common') { const n = parseInt(RARITY_COLOR[d.r].slice(1), 16); lights.push({ x: d.x * TS + 16, y: d.y * TS + 16, r: d.r === 'legendary' ? 70 : 34, i: 0.7, color: `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},A)` }); }
+    else if (d.kind === 'gold') lights.push({ x: d.x * TS + 16, y: d.y * TS + 16, r: 26, i: 0.6, color: 'rgba(255,215,80,A)' });
+  }
+  for (const f of spellFx) if (f.shape !== 'beam') lights.push({ x: f.x, y: f.y, r: 60, i: 0.8, color: (() => { const n = parseInt((f.color || '#ffffff').slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},A)`; })() });
   for (const f of fireflies) lights.push({ x: f.x, y: f.y, r: 16, i: 0.35, color: null });
   return lights;
 }
@@ -927,10 +1553,21 @@ function updateHud(now, phase, sky) {
   if (dark > 0) { m.fillStyle = `rgba(8,12,38,${dark})`; m.fillRect(0, 0, mm.width, mm.height); }
 
   const tgt = target && now < target.until ? ents.get(target.id) : null;
+  if (target && !tgt) target = null;
   $('target-frame').classList.toggle('hidden', !tgt || tgt.type !== 'monster');
   if (tgt && tgt.type === 'monster') {
-    $('tf-name').textContent = tgt.name;
+    $('tf-name').textContent = tgt.name; $('tf-name').style.color = tgt.ally ? '#9aff7a' : BOSSES.has(tgt.kind) ? '#ff9cf0' : '#ff9a8a';
+    $('tf-level').textContent = `Level ${tgt.lv ?? '?'}`; $('tf-level').style.color = lvColor(tgt.lv);
     $('tf-bar').style.width = `${Math.max(0, tgt.hp / tgt.maxHp) * 100}%`;
+    $('tf-text').textContent = `${Math.max(0, tgt.hp)} / ${tgt.maxHp}`;
+    $('tf-status').textContent = (tgt.st || []).map((x) => ({ vuln: 'Marked', slow: 'Slowed', stun: 'Stunned', curse: 'Cursed', holy: 'Consecrated' }[x] || x[0].toUpperCase() + x.slice(1))).join(' · ');
+  }
+  // my buffs
+  const mine = (me?.st || []).filter((x) => spellDefs[x]);
+  const bb = $('buffs');
+  if (bb.dataset.k !== mine.join()) {
+    bb.dataset.k = mine.join(); bb.innerHTML = '';
+    for (const id of mine) { const d = document.createElement('div'); d.className = 'buff'; d.appendChild(spellCanvas(id, spellDefs[id].color)); d.title = spellDefs[id].name; bb.appendChild(d); }
   }
 }
 

@@ -42,25 +42,46 @@ Players choose **Join online server** and enter the address. Put the server behi
 | Key | Action |
 |---|---|
 | Arrows / WASD | Move |
-| Space | Attack the tile in front of you |
+| Space | Basic attack on the tile in front of you |
+| 1–6 | Cast your class spells |
+| Tab / click a monster | Select a target (ranged spells use it) |
+| Q / R | Drink a healing / mana potion |
 | E | Talk to an NPC, accept or hand in a quest, open a chest, read a sign |
-| Q | Drink a potion |
-| 1–6 | Use hotbar item |
-| B / I | Character and bag |
-| Esc | Menu (volume, fullscreen, quit) |
+| B / I | Inventory and equipment |
+| C | Character sheet: stats, kills, deaths, repair |
+| T | Talents |
+| P | Spellbook |
+| Esc | Close window / menu (volume, fullscreen, quit) |
 | Enter | Chat |
-| Click item in bag | Use or equip |
-| Right-click item in bag | Sell (while a shop is open) |
 
-Chat commands: `/help`, `/who`, `/w <name> <text>` (whisper), `/g <text>` (global).
+In the bag: click to use or equip, right-click to sell while a shop is open, shift-click to drop, drag to rearrange. Click an equipped item to take it off.
 
-## Features
+Chat is global by default. Commands: `/s <text>` (say, nearby only), `/w <name> <text>` (whisper), `/who`, `/help`.
 
-- **Living world**: a day/night cycle shared by all players, dynamic lighting (campfires, street lanterns, lit windows, wall torches, your own light radius in caves), rain with lightning and thunder, trees swaying in the wind, falling leaves, butterflies, birds and fireflies.
-- **Game feel**: screen shake, hit flashes, knockback, attack lunges, slash arcs, particle bursts, death animations and pop-up damage numbers.
-- **Procedural audio**: all sound effects, ambience (birds, crickets, fire, rain, cave drips) and generative music (day, night and cave moods) are synthesised at runtime. No audio files.
-- **Modern HUD**: full-window crisp pixel rendering, player frame, target frame, round minimap with clock, hotbar (keys 1–6), character/bag window (B), title cards, chat bubbles and volume settings.
-- **Trailer mode**: start with `?phase=0.9` to lock the time of day and `?rain=1` to force rain, for screenshots and trailers.
+## Classes
+
+Pick one of six classes when you create a character. Each has its own spells, resource, gear and three talent trees.
+
+| Class | Role | Resource | Gear |
+|---|---|---|---|
+| Knight | Tank, melee | Energy | Sword/axe/mace, shield, plate |
+| Mage | Ranged burst | Mana | Staff, orb, cloth |
+| Crusader | Melee, self-healing | Mana | Mace/sword, shield/tome, plate |
+| Necromancer | Damage over time, minions | Mana | Scythe/staff, tome/orb, cloth |
+| Rogue | Melee burst, crits | Energy | Dagger/sword, parrying dagger, leather |
+| Cleric | Healer, support | Mana | Mace/staff, tome/shield, cloth |
+
+- **Spells**: four class spells unlock at levels 1, 3, 6 and 10. Ultimate spells are learned from tier-4 talents.
+- **Talents**: one point per level. Three trees per class with four tiers (tiers unlock after 3, 6 and 10 points in the tree). They change spells, add procs (burn, poison, freeze, bleed, thorns, cheat death) and unlock ultimates. Reset them for gold.
+- **H/E/M/L bars**: Health, Energy, Mana and Level progress.
+
+## Items and loot
+
+- 20 bag slots and 5 equipment slots: weapon, off-hand, head, chest and ring. Equipped gear is drawn on your character.
+- Seven item tiers (required levels 1–35) and five rarities: common, uncommon, rare, epic and legendary. Higher rarities roll extra random stats, so no two drops are the same.
+- 12 legendary items with unique effects, dropped very rarely by bosses (and extremely rarely by elite monsters). Legendary drops are announced to the whole server.
+- Epic and legendary drops shine with a pillar of light. Tooltips compare an item with what you wear.
+- Gear loses durability when you fight and die. Broken gear gives no stats. Repair at the smith or from the character sheet.
 
 ## Content
 
@@ -76,14 +97,16 @@ The overworld is 160×128 tiles, split into regions that each have their own loo
 - **Quests**: 12 quests from 7 NPCs, including quest chains. A **!** above an NPC means a new quest, and **?** means a quest is ready to hand in. Active quests show under the minimap.
 - **Treasure chests**: 22 chests in 4 tiers spread across the world, each refilling 10 minutes after you open it. **Signposts** point the way.
 - Region title cards appear as you travel. Each town is a safe zone, and you wake up in the nearest one when you fall.
-- Levels, experience, gold, loot drops, weapons and armour, death and respawn.
+- Levels (max 50), experience, gold, death and respawn (you lose 10% gold and some durability).
 - Accounts with salted scrypt password hashes, saved in `data/accounts.json`.
 
 ## Architecture
 
 - `server/server.js`: authoritative Node.js server (HTTP + WebSocket, 10 ticks/s). It handles movement, combat, AI, shops, chat and saving.
 - `server/world.js`: map generation. The overworld combines noise-based biomes with hand-placed towns, roads, chests and signs. The dungeons use a cellular automaton.
-- `server/data.js`: monsters, items, shops and quests. Add new content here.
+- `server/data.js`: monsters, shops and quests. Add new content here.
+- `server/classes.js`: classes, spells and talent trees.
+- `server/items.js`: item types, tiers, rarities, random stats and legendaries.
 - `client/art.js`: all tiles, buildings, characters and monsters, drawn procedurally.
 - `client/game.js`: rendering, camera, client-side prediction, interpolation, y-sorting and HUD.
 - `client/light.js`, `client/fx.js`, `client/audio.js`: lighting, particles and procedural audio.

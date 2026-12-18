@@ -851,6 +851,13 @@ function monsterRaw(ctx, kind, x, y, dir, time, id) {
       px(ctx, '#ff3030', x + 13, hy + 3, 2, 2); px(ctx, '#ff3030', x + 17, hy + 3, 2, 2); px(ctx, '#fff', x + 14, hy + 8, 1, 2); px(ctx, '#fff', x + 17, hy + 8, 1, 2);
       break;
     }
+    case 'minion': {
+      monsterRaw(ctx, 'skeleton', x, y, dir, time, id);
+      ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = 'rgba(90,255,120,0.32)'; ctx.fillRect(x - 8, y - 8, 48, 48);
+      ctx.globalCompositeOperation = 'source-over';
+      px(ctx, '#9aff60', x + 12, y + 5, 3, 3); px(ctx, '#9aff60', x + 17, y + 5, 3, 3);
+      break;
+    }
     case 'skeleton': case 'boneking': {
       const big = kind === 'boneking';
       if (big) { ctx.save(); ctx.translate(x + 16, y + 30); ctx.scale(1.5, 1.5); ctx.translate(-x - 16, -y - 30); }
@@ -970,4 +977,372 @@ export function drawNpc(ctx, x, y, look, time, dir = 'down', step = 0, marker = 
   px(ctx, OUTLINE, x + 21, y - 13 + b, 12, 10);
   px(ctx, '#fff', x + 22, y - 12 + b, 10, 8); px(ctx, '#fff', x + 23, y - 4 + b, 2, 2);
   px(ctx, '#e0a020', x + 26, y - 11 + b, 2, 4); px(ctx, '#e0a020', x + 26, y - 6 + b, 2, 1);
+}
+
+// =====================================================================
+// Heroes: class outfits and visible equipment
+// =====================================================================
+export const RARITY_COLOR = { common: '#e8e0d0', uncommon: '#5ee05e', rare: '#5aa8ff', epic: '#c070ff', legendary: '#ff9a2a' };
+const MATC = {
+  metal: ['#8a6a54', '#9aa0aa', '#c4cad4', '#e4e8f0', '#8ad8ec', '#7a90ff', '#efe4c8'],
+  wood: ['#8a6238', '#a07a4a', '#6a4426', '#5a4a3a', '#c8d0e8', '#f0e8b0', '#3a2050'],
+  grave: ['#8a6a54', '#9aa0aa', '#d8d0c0', '#6a7a6a', '#9ad0c0', '#c03050', '#60ff90'],
+  gem: ['#c8e8ff', '#f0f0ff', '#b060ff', '#3a70ff', '#d0f0ff', '#ff9a30', '#a020ff'],
+  holy: ['#8a6a4a', '#6a3a2a', '#d8a030', '#f0e0a0', '#fff6c0', '#ffffff', '#ffe060'],
+  leather: ['#6a4a2a', '#8a5a30', '#5a3a22', '#6a5038', '#2e2840', '#1e1c2c', '#2e6a4a'],
+  cloth: ['#c8bca0', '#7a6a8a', '#a03050', '#3a5ab0', '#6a2ab0', '#e8e0ff', '#2a1838'],
+  ring: ['#c07a40', '#c89a50', '#d8dce4', '#ffd040', '#e8f0ff', '#8ad8ec', '#ff6040'],
+};
+const GEMC = ['#7af0ff', '#9ad0ff', '#c070ff', '#3a8aff', '#d0f8ff', '#ffb040', '#c040ff'];
+const TYPE_MAT = { sword: 'metal', axe: 'metal', mace: 'metal', dagger: 'metal', staff: 'wood', scythe: 'grave', shield: 'metal', orb: 'gem', tome: 'holy', parry: 'metal',
+  helm: 'metal', hood: 'leather', hat: 'cloth', plate: 'metal', leather: 'leather', cloth: 'cloth', ring: 'ring', crown: 'metal' };
+export const matColor = (type, tier) => (MATC[TYPE_MAT[type] || 'metal'] || MATC.metal)[Math.max(0, Math.min(6, tier | 0))];
+export function parseB(b) { if (!b) return null; const [type, t] = b.split(':'); return { type, tier: Number(t) || 0 }; }
+
+// Default look of each class when nothing is worn in a slot
+export const CLASS_STYLE = {
+  knight:      { chest: 'plate', ct: 1, cape: '#2f5fb0', tabard: '#2f5fb0', head: null, accent: '#d8b040' },
+  mage:        { chest: 'cloth', ct: 3, cape: null, head: 'hat', ht: 3, accent: '#ffd060' },
+  crusader:    { chest: 'plate', ct: 3, cape: '#b02828', tabard: '#ece6d6', cross: '#c02020', head: null, accent: '#e8c050' },
+  necromancer: { chest: 'cloth', ct: 6, cape: '#1a1424', head: 'hood', ht: 4, accent: '#7aff4a', eyes: '#9aff60' },
+  rogue:       { chest: 'leather', ct: 5, cape: '#22202c', head: 'hood', ht: 5, mask: true, accent: '#c03030' },
+  cleric:      { chest: 'cloth', ct: 0, cape: null, tabard: '#f4f0e4', head: null, circlet: true, accent: '#e8c050', sash: '#3a70d0' },
+};
+
+function heroRaw(ctx, x, y, o) {
+  const L = typeof o.look === 'object' ? o.look : LOOKS[(o.look || 0) % LOOKS.length];
+  const cs = CLASS_STYLE[o.cls] || CLASS_STYLE.knight;
+  const g = o.g || {};
+  const dir = o.dir || 'down', step = o.step || 0;
+  const side = dir === 'left' || dir === 'right', back = dir === 'up', flip = dir === 'left';
+  const bob = step ? 1 : 0;
+  const W = parseB(g.w), O = parseB(g.o), H = parseB(g.h), C = parseB(g.c);
+  const chestType = C ? C.type : cs.chest, chestTier = C ? C.tier : cs.ct;
+  const body = matColor(chestType, chestTier);
+  const bodyDk = shade(body, 0.68), bodyLt = shade(body, 1.25);
+  const trim = g.cr === 'legendary' ? '#ffb040' : g.cr === 'epic' ? '#d090ff' : g.cr === 'rare' ? '#80c0ff' : (chestTier >= 3 ? cs.accent : shade(body, 0.55));
+  const robe = chestType === 'cloth';
+  const headType = H ? H.type : cs.head, headTier = H ? H.tier : cs.ht || 0;
+  const cape = cs.cape && (chestTier >= 1 || !C) ? cs.cape : cs.cape;
+  const Y = y - bob;
+  const sx = (v) => (flip ? x + 31 - v : x + v); // mirror for left-facing
+  const P = (c, xx, yy, w = 1, h = 1) => px(ctx, c, flip ? x + 32 - xx - w : x + xx, yy, w, h);
+
+  // Cape behind (front/side views)
+  if (cape && !back) {
+    if (side) { P(shade(cape, 0.7), 8, Y + 13, 4, 12 + bob); P(cape, 9, Y + 13, 2, 11); }
+    else { P(shade(cape, 0.6), 8, Y + 14, 16, 12); }
+  }
+  // Off-hand behind body in side view
+  if (side && O) offhandAt(ctx, sx(9), Y + 19, O, g.or, flip, true);
+  // Weapon behind when facing up
+  if (back && W) weaponAt(ctx, x + 24, Y + 20, W, g.wr, false);
+
+  // ----- legs / boots -----
+  const la = step === 1 ? 2 : 0, lb = step === 2 ? 2 : 0;
+  const pants = robe ? shade(body, 0.55) : chestType === 'plate' ? shade(body, 0.8) : L.pants;
+  const boot = chestType === 'plate' ? shade(body, 0.62) : '#2a1a0e';
+  if (side) {
+    P(pants, 13 - la, y + 22, 3, 6); P(pants, 16 + lb, y + 22, 3, 6);
+    P(boot, 12 - la, y + 26, 5, 4); P(boot, 16 + lb, y + 26, 5, 4);
+    P(shade(boot, 1.6), 12 - la, y + 26, 5, 1);
+  } else {
+    px(ctx, pants, x + 11, y + 22 - la, 4, 6); px(ctx, pants, x + 17, y + 22 - lb, 4, 6);
+    px(ctx, boot, x + 10, y + 26 - la, 5, 4); px(ctx, boot, x + 17, y + 26 - lb, 5, 4);
+    px(ctx, shade(boot, 1.6), x + 10, y + 26 - la, 5, 1); px(ctx, shade(boot, 1.6), x + 17, y + 26 - lb, 5, 1);
+  }
+
+  // ----- torso -----
+  const tx = side ? 10 : 8, tw = side ? 12 : 16;
+  const torso = (c, xx, yy, w, h) => P(c, xx, yy, w, h);
+  torso(body, tx, Y + 12, tw, 11);
+  torso(bodyDk, tx + tw - 3, Y + 12, 3, 11);
+  torso(bodyLt, tx + 1, Y + 12, 2, 9);
+  if (robe) { // robe skirt over legs
+    const sk = side ? [11, 10] : [9, 14];
+    torso(body, sk[0], Y + 22, sk[1], 5 + bob - (step ? 1 : 0));
+    torso(bodyDk, sk[0] + sk[1] - 3, Y + 22, 3, 5 + bob - (step ? 1 : 0));
+    torso(trim, sk[0], Y + 26 + bob - (step ? 1 : 0), sk[1], 1);
+    if (!side && !back) torso(trim, 15, Y + 13, 2, 14);
+  }
+  if (chestType === 'plate') {
+    if (!side) { torso(shade(body, 1.35), tx + 3, Y + 14, 3, 5); torso(bodyDk, tx + 7, Y + 13, 2, 8); }
+    // pauldrons
+    if (side) { torso(bodyLt, 13, Y + 11, 7, 4); torso(trim, 13, Y + 14, 7, 1); }
+    else { torso(bodyLt, 5, Y + 11, 6, 4); torso(bodyLt, 21, Y + 11, 6, 4); torso(trim, 5, Y + 14, 6, 1); torso(trim, 21, Y + 14, 6, 1); }
+  } else if (chestType === 'leather') {
+    if (!side && !back) { torso(shade(body, 0.55), tx + 2, Y + 13, 2, 9); torso(shade(body, 0.55), tx + 12, Y + 13, 2, 9); torso('#c8a060', tx + 5, Y + 15, 6, 1); }
+    torso(bodyLt, side ? 13 : 6, Y + 12, side ? 6 : 20, 2);
+  }
+  // tabard (knight / crusader / cleric)
+  if (cs.tabard && !side && !back && chestType !== 'leather') {
+    torso(cs.tabard, 12, Y + 14, 8, 10); torso(shade(cs.tabard, 0.8), 18, Y + 14, 2, 10);
+    if (cs.cross) { torso(cs.cross, 15, Y + 15, 2, 7); torso(cs.cross, 13, Y + 17, 6, 2); }
+    else if (o.cls === 'knight') { torso('#e8c050', 14, Y + 17, 4, 3); }
+    else torso('#e8c050', 15, Y + 16, 2, 5);
+  }
+  if (cs.sash && !back) torso(cs.sash, side ? 10 : 8, Y + 20, side ? 12 : 16, 2);
+  // belt
+  if (!robe || o.cls === 'necromancer') { torso('#3a2414', tx, Y + 20, tw, 2); if (!back) torso(trim === shade(body, 0.55) ? '#d8b040' : trim, tx + Math.floor(tw / 2) - 1, Y + 20, 2, 2); }
+
+  // ----- arms -----
+  const swing = step === 1 ? 1 : step === 2 ? -1 : 0;
+  const sleeve = chestType === 'plate' ? bodyLt : body;
+  const hand = chestType === 'plate' ? shade(body, 0.75) : L.skin;
+  if (side) {
+    P(shade(sleeve, 0.85), 14, Y + 14 + swing, 4, 7); P(hand, 14, Y + 21 + swing, 4, 2);
+  } else {
+    px(ctx, sleeve, x + 5, Y + 14 + swing, 3, 7); px(ctx, shade(sleeve, 0.75), x + 24, Y + 14 - swing, 3, 7);
+    px(ctx, hand, x + 5, Y + 21 + swing, 3, 2); px(ctx, hand, x + 24, Y + 21 - swing, 3, 2);
+  }
+
+  // ----- head -----
+  const hx = 9, hy = Y + 1;
+  const hair = L.hair, skin = L.skin;
+  const fullHelm = headType === 'helm';
+  if (!fullHelm) {
+    P(skin, hx + 1, hy + 2, 12, 10);
+    P(shade(skin, 0.82), side ? hx + 1 : hx + 10, hy + 3, side ? 2 : 3, 9);
+    P(hair, hx, hy, 14, 4);
+    P(shade(hair, 1.35), hx + 3, hy, 5, 1);
+    if (back) P(hair, hx, hy, 14, 12);
+    else if (!side) {
+      P(hair, hx, hy + 3, 2, 7); P(hair, hx + 12, hy + 3, 2, 7); P(hair, hx + 3, hy + 3, 5, 1);
+      const eye = cs.eyes && headType === 'hood' ? cs.eyes : '#1a1a1a';
+      P('#fff', hx + 3, hy + 6, 3, 3); P('#fff', hx + 8, hy + 6, 3, 3);
+      P(eye, hx + 4, hy + 6, 2, 3); P(eye, hx + 8, hy + 6, 2, 3);
+      P('#fff', hx + 4, hy + 6, 1, 1); P('#fff', hx + 8, hy + 6, 1, 1);
+      P(shade(skin, 0.68), hx + 6, hy + 10, 2, 1);
+      P('rgba(255,120,120,0.35)', hx + 2, hy + 9, 2, 1); P('rgba(255,120,120,0.35)', hx + 10, hy + 9, 2, 1);
+    } else {
+      P(hair, hx, hy + 2, 6, 9);
+      P('#fff', hx + 9, hy + 6, 3, 3); P(cs.eyes && headType === 'hood' ? cs.eyes : '#1a1a1a', hx + 10, hy + 6, 2, 3);
+      P(shade(skin, 0.75), hx + 13, hy + 8, 1, 2);
+    }
+    if (cs.mask && !back) P('#22202c', side ? hx + 7 : hx + 1, hy + 9, side ? 7 : 12, 3);
+  }
+  // headgear
+  if (headType) {
+    const hc = matColor(headType, headTier), hd = shade(hc, 0.65), hl = shade(hc, 1.3);
+    if (fullHelm) {
+      P(hc, hx, hy, 14, 12); P(hd, hx + 10, hy + 1, 4, 11); P(hl, hx + 2, hy + 1, 3, 8);
+      if (!back) { if (side) P('#120d08', hx + 8, hy + 5, 6, 2); else { P('#120d08', hx + 2, hy + 5, 10, 2); P(hd, hx + 6, hy + 7, 2, 4); } }
+      P(H?.tier >= 2 || !H ? (g.hr === 'legendary' ? '#ffb040' : '#e8c050') : hd, hx, hy + 11, 14, 1);
+      if (headTier >= 3) { P(cs.cape || '#c02020', hx + 5, hy - 4, 4, 5); P(shade(cs.cape || '#c02020', 1.3), hx + 5, hy - 4, 2, 4); }
+    } else if (headType === 'hood') {
+      P(hc, hx - 1, hy - 1, 16, 5);
+      if (back) P(hc, hx - 1, hy - 1, 16, 14);
+      else if (side) { P(hc, hx - 1, hy - 1, 8, 13); P(hd, hx - 1, hy + 8, 6, 4); }
+      else { P(hc, hx - 1, hy + 2, 3, 11); P(hc, hx + 12, hy + 2, 3, 11); P(hd, hx + 2, hy + 3, 10, 1); P(shade(hc, 0.5), hx + 2, hy + 4, 10, 1); }
+      P(hl, hx + 2, hy - 1, 6, 1); P(hd, hx + 12, hy, 3, 4);
+    } else if (headType === 'hat') {
+      P(hc, hx - 3, hy + 1, 20, 3); P(hd, hx - 3, hy + 3, 20, 1);
+      P(hc, hx + 2, hy - 5, 10, 6); P(hc, hx + 4, hy - 9, 6, 5); P(hc, side ? hx + (flip ? 2 : 8) : hx + 6, hy - 12, 4, 4);
+      P(hl, hx + 3, hy - 5, 2, 6); P(hd, hx + 9, hy - 5, 3, 6);
+      P(H?.tier >= 3 || !H ? cs.accent || '#ffd060' : hd, hx + 2, hy, 10, 1);
+      if (headTier >= 4) P(GEMC[headTier], hx + 6, hy - 3, 2, 2);
+    } else if (headType === 'crown') {
+      P('#e0b030', hx, hy - 1, 14, 3); P('#ffe680', hx, hy - 1, 14, 1);
+      for (const cx of [0, 6, 12]) { P('#e0b030', hx + cx, hy - 4, 2, 3); P('#fff3a0', hx + cx, hy - 4, 1, 1); }
+      if (!back) P('#ff3050', hx + 6, hy, 2, 1);
+    }
+  } else if (cs.circlet) P('#e8c050', hx, hy + 3, 14, 1);
+
+  // ----- weapon & offhand in hands -----
+  if (side) {
+    if (W) weaponAt(ctx, sx(16), Y + 22 + swing, W, g.wr, flip);
+  } else if (!back) {
+    if (W) weaponAt(ctx, x + 25, Y + 22 - swing, W, g.wr, false);
+    if (O) offhandAt(ctx, x + 6, Y + 21 + swing, O, g.or, false, false);
+  } else if (O) offhandAt(ctx, x + 6, Y + 19, O, g.or, true, false);
+  // cape over the back when facing up
+  if (cape && back) {
+    px(ctx, cape, x + 8, Y + 12, 16, 15); px(ctx, shade(cape, 0.75), x + 20, Y + 12, 4, 15);
+    px(ctx, shade(cape, 1.25), x + 9, Y + 12, 2, 13); px(ctx, shade(cape, 0.6), x + 8, Y + 26, 16, 1);
+    if (o.cls === 'crusader') { px(ctx, '#f0e8d8', x + 15, Y + 15, 2, 7); px(ctx, '#f0e8d8', x + 13, Y + 17, 6, 2); }
+  }
+}
+
+// Weapon held with the grip at (hx, hy); blade points up
+function weaponAt(ctx, hx, hy, W, r, flip) {
+  const c = matColor(W.type, W.tier), dk = shade(c, 0.6), lt = shade(c, 1.4), t = W.tier;
+  const glow = r === 'legendary' ? '#ffb040' : r === 'epic' ? '#d090ff' : t >= 5 ? GEMC[t] : null;
+  const s = flip ? -1 : 1;
+  const P = (col, dx, dy, w = 1, h = 1) => px(ctx, col, s > 0 ? hx + dx : hx - dx - w + 1, hy + dy, w, h);
+  if (glow) { ctx.globalAlpha = 0.18; P(glow, -2, -18, 6, 18); ctx.globalAlpha = 0.3; P(glow, -1, -17, 4, 16); ctx.globalAlpha = 1; }
+  switch (W.type) {
+    case 'sword': {
+      const len = 12 + Math.min(4, t);
+      P('#4a2e18', 0, 0, 2, 3); P(t >= 3 ? '#e8c050' : '#8a6a40', -2, -1, 6, 2);
+      P(c, 0, -1 - len, 2 + (t >= 4 ? 1 : 0), len); P(lt, 0, -1 - len, 1, len - 1); P(c, 0, -2 - len, 1, 1);
+      break;
+    }
+    case 'axe':
+      P('#5a3a1e', 0, -13, 2, 16); P(c, 2, -13, 5, 6 + (t >= 3 ? 2 : 0)); P(lt, 6, -13, 1, 6 + (t >= 3 ? 2 : 0)); P(dk, 2, -8 + (t >= 3 ? 2 : 0), 5, 1);
+      if (t >= 4) P(c, -3, -12, 3, 4);
+      break;
+    case 'mace':
+      P('#5a3a1e', 0, -9, 2, 12); P(c, -2, -14, 6, 6); P(lt, -2, -14, 2, 5); P(dk, 2, -10, 2, 2);
+      P(c, 0, -16, 2, 2); P(c, -3, -12, 1, 2); P(c, 4, -12, 1, 2);
+      break;
+    case 'dagger':
+      P('#4a2e18', 0, 0, 2, 2); P('#8a6a40', -1, -1, 4, 1); P(c, 0, -8, 2, 7); P(lt, 0, -8, 1, 6);
+      break;
+    case 'staff': {
+      const gem = GEMC[t];
+      P(c, 0, -17, 2, 22); P(shade(c, 1.3), 0, -17, 1, 22);
+      P(dk, -1, -19, 4, 2); P(gem, -1, -22, 4, 4); P('#fff', -1, -22, 1, 1);
+      ctx.globalAlpha = 0.4; P(gem, -3, -24, 8, 8); ctx.globalAlpha = 1;
+      break;
+    }
+    case 'scythe':
+      P('#3a2a20', 0, -17, 2, 22); P(c, 2, -17, 9, 2); P(c, 8, -15, 3, 2); P(c, 10, -13, 2, 3); P(lt, 2, -17, 9, 1);
+      if (t >= 4) { ctx.globalAlpha = 0.5; P(GEMC[t], 2, -18, 10, 1); ctx.globalAlpha = 1; }
+      break;
+  }
+}
+
+function offhandAt(ctx, hx, hy, O, r, back, side) {
+  const c = matColor(O.type, O.tier), dk = shade(c, 0.6), lt = shade(c, 1.35), t = O.tier;
+  switch (O.type) {
+    case 'shield': {
+      const x = hx - 4, y = hy - 9;
+      if (back) { px(ctx, '#5a3a1e', x, y, 8, 11); px(ctx, dk, x, y, 8, 1); return; }
+      px(ctx, dk, x, y, 9, 10); px(ctx, c, x + 1, y + 1, 7, 8); px(ctx, dk, x + 2, y + 10, 5, 1); px(ctx, dk, x + 3, y + 11, 3, 1);
+      px(ctx, lt, x + 1, y + 1, 2, 7);
+      const em = r === 'legendary' ? '#ffb040' : r === 'epic' ? '#c070ff' : t >= 3 ? '#e8c050' : '#b03030';
+      px(ctx, em, x + 4, y + 2, 1, 7); px(ctx, em, x + 2, y + 4, 5, 1);
+      break;
+    }
+    case 'orb': {
+      const g = GEMC[t] || c;
+      ctx.globalAlpha = 0.35; circle(ctx, g, hx + 1, hy - 7, 5); ctx.globalAlpha = 1;
+      circle(ctx, c, hx + 1, hy - 7, 3); px(ctx, '#fff', hx - 1, hy - 9, 1, 1);
+      break;
+    }
+    case 'tome':
+      px(ctx, c, hx - 2, hy - 6, 6, 7); px(ctx, dk, hx - 2, hy - 6, 1, 7); px(ctx, '#f0e8d0', hx + 3, hy - 5, 1, 5); px(ctx, '#e8c050', hx, hy - 4, 2, 2);
+      break;
+    case 'parry':
+      if (back) return;
+      px(ctx, '#4a2e18', hx, hy, 2, 2); px(ctx, c, hx, hy - 6, 2, 6); px(ctx, lt, hx, hy - 6, 1, 5); px(ctx, '#8a6a40', hx - 1, hy - 1, 4, 1);
+      break;
+  }
+}
+
+export function drawHeroFlat(ctx, x, y, o) { heroRaw(ctx, x, y, o); }
+export function drawHero(ctx, x, y, o) {
+  outlined(ctx, x, y, (c, ox, oy) => heroRaw(c, ox, oy, o), o.flash || 0);
+}
+
+// ---------- item icons (32x32) ----------
+const GOOD_COLOR = { potion: '#e04848', bigpotion: '#c02040', elixir: '#c040ff', manapot: '#3a7aff', bigmana: '#2040c0' };
+function bottle(ctx, x, y, col, big) {
+  px(ctx, '#8a6238', x + 13, y + 3, 6, 3); px(ctx, '#d8d8e0', x + 14, y + 6, 4, 4);
+  circle(ctx, '#d8d8e0', x + 16, y + 18, big ? 10 : 8);
+  circle(ctx, col, x + 16, y + 19, big ? 8.5 : 6.5);
+  px(ctx, '#fff', x + (big ? 10 : 12), y + 14, 2, 3);
+}
+function gearIconRaw(ctx, type, tier, x, y) {
+  const c = matColor(type, tier), dk = shade(c, 0.6), lt = shade(c, 1.4), gem = GEMC[tier];
+  const rot = (fn) => { ctx.save(); ctx.translate(x + 16, y + 16); ctx.rotate(Math.PI / 4); fn(); ctx.restore(); };
+  switch (type) {
+    case 'sword': rot(() => { px(ctx, c, -2, -15, 4, 20); px(ctx, lt, -2, -15, 1, 19); px(ctx, tier >= 3 ? '#e8c050' : '#8a6a40', -6, 5, 12, 3); px(ctx, '#5a3a1e', -1, 8, 3, 6); px(ctx, c, -1, -17, 2, 2); }); break;
+    case 'dagger': rot(() => { px(ctx, c, -2, -9, 4, 13); px(ctx, lt, -2, -9, 1, 12); px(ctx, '#8a6a40', -5, 4, 10, 2); px(ctx, '#5a3a1e', -1, 6, 3, 6); }); break;
+    case 'axe': rot(() => { px(ctx, '#5a3a1e', -1, -14, 3, 28); px(ctx, c, 2, -14, 9, 11); px(ctx, lt, 10, -14, 1, 11); px(ctx, dk, 2, -4, 9, 1); if (tier >= 3) px(ctx, c, -9, -13, 8, 7); }); break;
+    case 'mace': rot(() => { px(ctx, '#5a3a1e', -1, -4, 3, 18); px(ctx, c, -5, -14, 10, 10); px(ctx, lt, -5, -14, 3, 9); px(ctx, c, -1, -17, 2, 3); px(ctx, c, -8, -10, 3, 2); px(ctx, c, 5, -10, 3, 2); }); break;
+    case 'staff': rot(() => { px(ctx, c, -1, -10, 3, 26); px(ctx, dk, -3, -12, 7, 2); circle(ctx, gem, 0.5, -15, 4); px(ctx, '#fff', -2, -17, 1, 1); }); break;
+    case 'scythe': rot(() => { px(ctx, '#3a2a20', -1, -14, 3, 30); px(ctx, c, 2, -14, 12, 3); px(ctx, c, 11, -11, 3, 4); px(ctx, lt, 2, -14, 12, 1); }); break;
+    case 'shield':
+      px(ctx, dk, x + 6, y + 4, 20, 20); px(ctx, c, x + 8, y + 6, 16, 16); px(ctx, dk, x + 9, y + 24, 14, 2); px(ctx, dk, x + 12, y + 26, 8, 2);
+      px(ctx, lt, x + 8, y + 6, 3, 14); px(ctx, tier >= 3 ? '#e8c050' : '#b03030', x + 15, y + 8, 2, 14); px(ctx, tier >= 3 ? '#e8c050' : '#b03030', x + 10, y + 12, 12, 2); break;
+    case 'orb':
+      circle(ctx, shade(gem, 0.6), x + 16, y + 15, 10); circle(ctx, gem, x + 16, y + 14, 8); px(ctx, '#fff', x + 12, y + 9, 3, 3); px(ctx, '#8a6a40', x + 10, y + 24, 12, 4); break;
+    case 'tome':
+      px(ctx, c, x + 7, y + 5, 18, 22); px(ctx, dk, x + 7, y + 5, 3, 22); px(ctx, '#f0e8d0', x + 24, y + 7, 2, 18); px(ctx, '#e8c050', x + 13, y + 11, 6, 6); px(ctx, lt, x + 11, y + 6, 12, 1); break;
+    case 'parry': rot(() => { px(ctx, c, -2, -10, 4, 14); px(ctx, lt, -2, -10, 1, 13); px(ctx, '#8a6a40', -6, 4, 12, 2); px(ctx, '#8a6a40', -6, 2, 2, 3); px(ctx, '#5a3a1e', -1, 6, 3, 6); }); break;
+    case 'helm':
+      px(ctx, c, x + 7, y + 6, 18, 18); px(ctx, dk, x + 20, y + 7, 5, 17); px(ctx, lt, x + 9, y + 7, 3, 12); px(ctx, '#120d08', x + 10, y + 13, 12, 3); px(ctx, dk, x + 15, y + 16, 2, 6);
+      if (tier >= 3) { px(ctx, '#c02020', x + 13, y + 1, 6, 6); } break;
+    case 'hood':
+      px(ctx, c, x + 6, y + 5, 20, 21); px(ctx, '#120d08', x + 10, y + 11, 12, 12); px(ctx, dk, x + 21, y + 6, 5, 20); px(ctx, lt, x + 8, y + 5, 8, 2); break;
+    case 'hat':
+      px(ctx, c, x + 3, y + 21, 26, 4); px(ctx, c, x + 9, y + 13, 14, 8); px(ctx, c, x + 12, y + 7, 8, 6); px(ctx, c, x + 16, y + 3, 5, 5); px(ctx, dk, x + 3, y + 24, 26, 1);
+      px(ctx, '#ffd060', x + 9, y + 19, 14, 2); px(ctx, lt, x + 10, y + 13, 2, 8); break;
+    case 'crown':
+      px(ctx, '#e0b030', x + 6, y + 14, 20, 8); px(ctx, '#ffe680', x + 6, y + 14, 20, 2);
+      for (const cx of [6, 14, 22]) px(ctx, '#e0b030', x + cx, y + 8, 4, 6);
+      px(ctx, '#ff3050', x + 14, y + 16, 4, 4); px(ctx, '#40c0ff', x + 8, y + 17, 2, 2); px(ctx, '#40c0ff', x + 22, y + 17, 2, 2); break;
+    case 'plate': case 'leather': case 'cloth': {
+      const long = type === 'cloth';
+      px(ctx, c, x + 8, y + 7, 16, long ? 21 : 18); px(ctx, c, x + 3, y + 7, 5, 10); px(ctx, c, x + 24, y + 7, 5, 10);
+      px(ctx, dk, x + 20, y + 7, 4, long ? 21 : 18); px(ctx, '#0006', x + 13, y + 7, 6, 4); px(ctx, lt, x + 9, y + 8, 2, 12);
+      if (type === 'plate') { px(ctx, lt, x + 2, y + 6, 7, 4); px(ctx, lt, x + 23, y + 6, 7, 4); px(ctx, dk, x + 15, y + 11, 2, 12); }
+      if (type === 'leather') { px(ctx, shade(c, 0.5), x + 11, y + 10, 2, 14); px(ctx, '#c8a060', x + 8, y + 19, 16, 2); }
+      if (type === 'cloth') { px(ctx, '#ffd060', x + 15, y + 11, 2, 17); px(ctx, '#ffd060', x + 8, y + 27, 16, 1); }
+      break;
+    }
+    case 'ring':
+      ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x + 16, y + 19, 8, 7, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = lt; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(x + 16, y + 19, 8, 7, 0, Math.PI, Math.PI * 1.6); ctx.stroke();
+      px(ctx, gem, x + 13, y + 7, 6, 6); px(ctx, '#fff', x + 14, y + 8, 2, 2); break;
+  }
+}
+// kind: goods key, 'gold', or { b, r } equipment
+export function drawIcon(ctx, item, x = 0, y = 0) {
+  outlined(ctx, x, y, (c, ox, oy) => {
+    if (!item) return;
+    if (typeof item === 'string') {
+      if (item === 'gold') return itemRaw(c, 'gold', ox, oy);
+      if (item === 'elixir') return itemRaw(c, 'elixir', ox, oy);
+      return bottle(c, ox, oy, GOOD_COLOR[item] || '#e04848', item === 'bigpotion' || item === 'bigmana');
+    }
+    const b = parseB(item.b);
+    if (b) gearIconRaw(c, b.type, b.tier, ox, oy);
+  });
+}
+
+// ---------- spell icons ----------
+const SPELL_GLYPH = {
+  cleave: 'sword', shieldbash: 'shield', warcry: 'horn', secondwind: 'heart', unbreakable: 'shield',
+  fireball: 'flame', frostnova: 'flake', blink: 'star', meteor: 'meteor', inferno: 'flame', arcanesurge: 'star',
+  holystrike: 'sword', judgement: 'hammer', consecrate: 'sun', divineshield: 'shield', wrath: 'wings',
+  shadowbolt: 'orb', curse: 'skull', drainlife: 'heart', raise: 'skull', plague: 'skull', army: 'skull',
+  backstab: 'dagger', poisonblade: 'drop', shadowstep: 'step', evasion: 'cloak', deathmark: 'mark',
+  smite: 'sun', heal: 'cross', renew: 'leaf', holynova: 'sun', hymn: 'wings',
+};
+export function drawSpellIcon(ctx, id, color, S = 32) {
+  ctx.save(); ctx.scale(S / 32, S / 32);
+  const g = ctx.createRadialGradient(16, 12, 2, 16, 16, 22);
+  g.addColorStop(0, shade(color.length === 7 ? color : '#888888', 0.75)); g.addColorStop(1, '#0c0810');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 32, 32);
+  const c = color, lt = '#ffffff', P = (col, a, b, w = 1, h = 1) => px(ctx, col, a, b, w, h);
+  ctx.shadowColor = c; ctx.shadowBlur = 6;
+  const GLYPHS = ['sword', 'dagger', 'shield', 'horn', 'heart', 'flame', 'meteor', 'flake', 'star', 'hammer', 'sun', 'wings', 'orb', 'skull', 'drop', 'step', 'cloak', 'mark', 'cross', 'leaf'];
+  switch (SPELL_GLYPH[id] || (GLYPHS.includes(id) ? id : 'orb')) {
+    case 'sword': ctx.save(); ctx.translate(16, 16); ctx.rotate(Math.PI / 4); P(lt, -2, -13, 4, 18); P(c, -6, 5, 12, 3); P('#8a6a40', -1, 8, 3, 5); ctx.restore(); break;
+    case 'dagger': ctx.save(); ctx.translate(16, 16); ctx.rotate(-Math.PI / 4); P(lt, -2, -10, 4, 13); P(c, -5, 3, 10, 2); P('#5a3a1e', -1, 5, 3, 5); ctx.restore(); P(c, 6, 22, 3, 3); P(c, 22, 6, 3, 3); break;
+    case 'shield': P('#c8ccd4', 8, 6, 16, 14); P('#c8ccd4', 10, 20, 12, 3); P('#c8ccd4', 13, 23, 6, 3); P(c, 15, 8, 2, 14); P(c, 10, 12, 12, 2); break;
+    case 'horn': P(c, 6, 14, 4, 6); P(c, 10, 12, 6, 10); P(c, 16, 10, 6, 14); P(lt, 22, 8, 4, 18); P('#fff8', 26, 12, 3, 2); P('#fff8', 26, 18, 3, 2); break;
+    case 'heart': circle(ctx, c, 12, 13, 5); circle(ctx, c, 20, 13, 5); ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(7, 15); ctx.lineTo(16, 26); ctx.lineTo(25, 15); ctx.fill(); P(lt, 10, 10, 2, 2); break;
+    case 'flame': ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(16, 3); ctx.quadraticCurveTo(28, 16, 22, 26); ctx.lineTo(10, 26); ctx.quadraticCurveTo(4, 16, 16, 3); ctx.fill();
+      ctx.fillStyle = '#ffe080'; ctx.beginPath(); ctx.moveTo(16, 12); ctx.quadraticCurveTo(22, 20, 19, 26); ctx.lineTo(13, 26); ctx.quadraticCurveTo(10, 20, 16, 12); ctx.fill(); break;
+    case 'meteor': circle(ctx, c, 20, 20, 6); P('#ffe080', 18, 17, 3, 3); ctx.strokeStyle = c; ctx.lineWidth = 2; for (const o of [0, 4, -4]) { ctx.beginPath(); ctx.moveTo(15 + o, 15 - o); ctx.lineTo(5 + o, 5 - o); ctx.stroke(); } break;
+    case 'flake': ctx.strokeStyle = lt; ctx.lineWidth = 2; for (let i = 0; i < 3; i++) { ctx.beginPath(); const a = (i * Math.PI) / 3; ctx.moveTo(16 + Math.cos(a) * 11, 16 + Math.sin(a) * 11); ctx.lineTo(16 - Math.cos(a) * 11, 16 - Math.sin(a) * 11); ctx.stroke(); } circle(ctx, c, 16, 16, 3); break;
+    case 'star': ctx.fillStyle = c; ctx.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 5 : 12, a = (i * Math.PI) / 5 - Math.PI / 2; ctx.lineTo(16 + Math.cos(a) * r, 16 + Math.sin(a) * r); } ctx.fill(); circle(ctx, lt, 16, 16, 2); break;
+    case 'hammer': P('#8a6a40', 15, 12, 3, 16); P(c, 8, 5, 16, 8); P(lt, 8, 5, 16, 2); break;
+    case 'sun': circle(ctx, c, 16, 16, 6); ctx.strokeStyle = c; ctx.lineWidth = 2; for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; ctx.beginPath(); ctx.moveTo(16 + Math.cos(a) * 9, 16 + Math.sin(a) * 9); ctx.lineTo(16 + Math.cos(a) * 14, 16 + Math.sin(a) * 14); ctx.stroke(); } circle(ctx, lt, 16, 16, 3); break;
+    case 'wings': ctx.fillStyle = c; for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(16, 18); ctx.quadraticCurveTo(16 + s * 16, 2, 16 + s * 14, 22); ctx.quadraticCurveTo(16 + s * 8, 16, 16, 22); ctx.fill(); } circle(ctx, lt, 16, 14, 3); break;
+    case 'orb': circle(ctx, c, 16, 16, 9); circle(ctx, '#1a0a2a', 16, 16, 5); circle(ctx, c, 16, 16, 2); P(lt, 11, 10, 2, 2); break;
+    case 'skull': circle(ctx, '#e8e4d8', 16, 14, 9); P('#e8e4d8', 11, 19, 10, 6); P('#1a1010', 11, 12, 4, 4); P('#1a1010', 17, 12, 4, 4); P(c, 12, 13, 2, 2); P(c, 18, 13, 2, 2); P('#1a1010', 13, 21, 1, 3); P('#1a1010', 16, 21, 1, 3); P('#1a1010', 19, 21, 1, 3); break;
+    case 'drop': ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(16, 4); ctx.quadraticCurveTo(27, 20, 16, 27); ctx.quadraticCurveTo(5, 20, 16, 4); ctx.fill(); P(lt, 12, 16, 2, 4); break;
+    case 'step': for (let i = 0; i < 3; i++) { ctx.globalAlpha = 0.4 + i * 0.3; P(c, 6 + i * 7, 10 + i * 2, 5, 12); P(c, 7 + i * 7, 6 + i * 2, 3, 4); } ctx.globalAlpha = 1; break;
+    case 'cloak': ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(16, 4); ctx.lineTo(26, 27); ctx.lineTo(6, 27); ctx.fill(); P('#120d08', 13, 9, 6, 6); P(lt, 14, 11, 1, 1); P(lt, 17, 11, 1, 1); break;
+    case 'mark': ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(16, 16, 10, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(6, 6); ctx.lineTo(26, 26); ctx.moveTo(26, 6); ctx.lineTo(6, 26); ctx.stroke(); break;
+    case 'cross': P(c, 13, 5, 6, 22); P(c, 6, 12, 20, 6); P(lt, 14, 6, 2, 20); break;
+    case 'leaf': ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(6, 26); ctx.quadraticCurveTo(6, 6, 26, 6); ctx.quadraticCurveTo(26, 26, 6, 26); ctx.fill(); ctx.strokeStyle = '#1a4a20'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(6, 26); ctx.lineTo(22, 10); ctx.stroke(); break;
+  }
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, 31, 31);
+  ctx.restore();
 }
