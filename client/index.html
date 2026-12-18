@@ -58,7 +58,7 @@
   </div>
 
   <div id="title-card"><div class="big"></div><div class="small"></div></div>
-  <div id="keys-hint">WASD move · Space attack · 1–6 spells · Tab target · Q/R potions · E talk · K skills · B C T P windows · Enter chat</div>
+  <div id="keys-hint">WASD move · Space attack · 1–6 spells · Tab target · Q/R potions · E talk · K skills · M map · B C T P windows · Enter chat</div>
 
   <div id="charwin" class="panel hidden">
     <div class="panel-head">
@@ -115,6 +115,18 @@
     <div class="hint">Click items in your bag to add or remove them. Changing the offer resets Ready.</div>
     <div class="pt-buttons"><button id="pt-ready" class="primary">Ready</button><button id="pt-cancel">Cancel</button></div>
   </div>
+  <div id="stash" class="panel hidden">
+    <div class="panel-head"><span>Storage Chest</span><button class="close" data-close="stash">✕</button></div>
+    <div id="stash-grid"></div>
+    <div class="hint">Click an item in your bag to store it. Click an item here to take it back.</div>
+  </div>
+  <div id="worldmap" class="hidden">
+    <div class="wm-frame panel">
+      <div class="panel-head"><span id="wm-title">Map of the Wildmark</span><button class="close" id="wm-x">✕</button></div>
+      <canvas id="wm-canvas"></canvas>
+      <div class="wm-legend"><span><i class="lg-town"></i>Town (safe)</span><span><i class="lg-boss"></i>Boss</span><span><i class="lg-dungeon"></i>Dungeon</span><span><i class="lg-house"></i>Housing</span><span><i class="lg-me"></i>You</span><span><i class="lg-player"></i>Players</span><span class="hint">Press M to close</span></div>
+    </div>
+  </div>
   <div id="pt-invite" class="panel hidden">
     <div id="pti-text"></div>
     <div class="pt-buttons"><button id="pti-yes" class="primary">Accept</button><button id="pti-no">Decline</button></div>
@@ -134,6 +146,7 @@
       <button id="dlg-accept" class="primary">Accept quest</button>
       <button id="dlg-complete" class="primary">Complete quest</button>
       <button id="dlg-trade">Trade</button>
+      <button id="dlg-buy" class="primary">Buy</button>
       <button id="dlg-close">Farewell</button>
     </div>
   </div>

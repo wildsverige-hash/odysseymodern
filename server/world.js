@@ -7,12 +7,14 @@ export const T = {
   LANTERN: 20, BARREL: 21, CRATE: 22, TORCH: 23,
   SNOW: 24, SNOW_TREE: 25, ICE: 26, SWAMP: 27, MURK: 28, REEDS: 29, SWAMP_TREE: 30,
   RUIN_FLOOR: 31, RUIN_WALL: 32, PALM: 33, CHEST: 34, SIGN: 35, STUMP: 36, RUBBLE: 37,
+  GRAVE: 38, INWALL: 39, BED: 40, TABLE: 41, SHELF: 42, ANVIL: 43, RUG: 44, COUNTER: 45, STASH: 46, FENCE: 47, PLANT: 48,
 };
 
 export const BLOCKING = new Set([
   T.WATER, T.TREE, T.WALL, T.ROCK, T.CAVE_WALL, T.WELL, T.FIRE, T.ROOF, T.DEAD_TREE,
   T.LANTERN, T.BARREL, T.CRATE, T.TORCH,
   T.SNOW_TREE, T.MURK, T.SWAMP_TREE, T.RUIN_WALL, T.PALM, T.CHEST, T.SIGN, T.STUMP, T.RUBBLE,
+  T.GRAVE, T.INWALL, T.BED, T.TABLE, T.SHELF, T.ANVIL, T.COUNTER, T.STASH, T.FENCE, T.PLANT,
 ]);
 
 function rng(seed) {
@@ -50,8 +52,9 @@ const set = (m, x, y, t) => { if (x >= 0 && y >= 0 && x < m.w && y < m.h) m.tile
 const get = (m, x, y) => (x >= 0 && y >= 0 && x < m.w && y < m.h ? m.tiles[y * m.w + x] : -1);
 function rect(m, x0, y0, w, h, t) { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) set(m, x, y, t); }
 
-function house(m, x, y, w, h, style) {
-  m.buildings.push({ x, y, w, h, style });
+// kind decides the interior: home, inn, shop, smithy, chapel, lodge, gate (portal to another map)
+function house(m, x, y, w, h, style, kind = 'home', name = null, extra = {}) {
+  m.buildings.push({ x, y, w, h, style, kind, name, ...extra });
   rect(m, x, y, w, h - 1, T.ROOF);
   rect(m, x, y + h - 1, w, 1, T.WALL);
   set(m, x + Math.floor(w / 2), y + h - 1, T.DOOR);
@@ -156,6 +159,9 @@ function buildOverworld() {
   road(m, [[69, 64], [40, 64], [40, 90], [46, 90]], biomeAt);            // west: ruins, Hilda
   road(m, [[40, 90], [40, 104], [22, 104], [22, 112]], biomeAt);         // into the bog
   road(m, [[79, 74], [79, 114], [100, 114]], biomeAt);                   // southern meadows
+  road(m, [[79, 34], [48, 34], [48, 30]], biomeAt);                      // west to Thornwood Lodge
+  road(m, [[40, 64], [26, 64]], biomeAt);                                // into Ashford
+  road(m, [[46, 90], [51, 90]], biomeAt);                                // Mirewatch square
 
   // ---- Meadowby (the starting town) ----
   const ox = 49, oy = 36;
@@ -164,22 +170,27 @@ function buildOverworld() {
   rect(m, 30 + ox, 14 + oy, 2, 30, T.DIRT);
   set(m, 32 + ox, 24 + oy, T.WELL);
   set(m, 27 + ox, 32 + oy, T.FIRE);
-  house(m, 22 + ox, 21 + oy, 5, 4, 'cabin');
-  house(m, 34 + ox, 21 + oy, 6, 4, 'stone');
-  house(m, 22 + ox, 32 + oy, 5, 4, 'stone');
-  house(m, 35 + ox, 32 + oy, 5, 4, 'cabin');
+  house(m, 22 + ox, 21 + oy, 5, 4, 'cabin', 'home', "Tove's Cottage");
+  house(m, 34 + ox, 21 + oy, 6, 4, 'stone', 'inn', 'The Sleepy Slime Inn');
+  house(m, 22 + ox, 32 + oy, 5, 4, 'stone', 'shop', "Siri's General Store", { shop: 'general' });
+  house(m, 35 + ox, 32 + oy, 5, 4, 'cabin', 'smithy', "Borg's Smithy", { shop: 'smith' });
+  // Gatehouse to the housing district
+  rect(m, 84, 51, 8, 5, T.GRASS); rect(m, 81, 55, 9, 1, T.DIRT);
+  house(m, 86, 51, 5, 4, 'stone', 'gate', 'Hearthside Gatehouse', { to: 'hearth', tx: 21, ty: 31 });
   for (const [x, y] of [[29, 27], [32, 27], [29, 30], [32, 30], [21, 27], [40, 27], [29, 19], [32, 38]]) set(m, x + ox, y + oy, T.LANTERN);
   for (const [x, y] of [[27, 22], [27, 23], [33, 22], [40, 22], [21, 34], [27, 33], [34, 34]]) set(m, x + ox, y + oy, T.BARREL);
   for (const [x, y] of [[33, 23], [40, 23], [21, 33], [40, 34]]) set(m, x + ox, y + oy, T.CRATE);
   m.safe.push({ x0: 67, y0: 52, x1: 92, y1: 75 });
   m.respawns.push({ x: 80, y: 63 });
+  const sign0 = (x, y, text) => { set(m, x, y, T.SIGN); m.signs.push({ x, y, text }); };
+  sign0(85, 54, 'Hearthside, the housing district. Buy a home and keep your treasures safe. Enter through the gatehouse.');
   m.npcs.push(
     { id: 'npc_handlare', name: 'Merchant Siri', x: 73, y: 62, look: 2, shop: 'general', greet: 'Welcome, traveller! Take a look at my wares.' },
     { id: 'npc_smed', name: 'Smith Borg', x: 86, y: 62, look: 5, shop: 'smith', greet: 'Sharp blades, honest prices.' },
     { id: 'npc_vakt', name: 'Guard Ylva', x: 80, y: 54, look: 4, greet: 'Stay on the roads after dark, friend.' },
     { id: 'npc_tove', name: 'Villager Tove', x: 75, y: 66, look: 1, wander: 4,
       lines: ['Lovely weather today, isn\'t it?', 'Have you seen my chickens?', 'The nights get dark out here. Stay near the lanterns.'] },
-    { id: 'npc_harald', name: 'Old Harald', x: 85, y: 67, look: 3, wander: 3,
+    { id: 'npc_harald', name: 'Old Harald', x: 85, y: 66, look: 3, wander: 3,
       lines: ['In my day we fought the Bone King with sticks!', 'Rest by the fire, young one.', 'They say the Runeblade glows in the dark.'] },
     { id: 'npc_alva', name: 'Little Alva', x: 80, y: 70, look: 6, wander: 6,
       lines: ['Tag, you\'re it!', 'I\'m not scared of slimes!', 'Can you teach me to swing a sword?'] },
@@ -190,10 +201,10 @@ function buildOverworld() {
   rect(m, 121, 91, 30, 2, T.DIRT);
   for (let x = 121; x < 157; x++) for (let y = 91; y <= 92; y++) if (get(m, x, y) === T.WATER || x >= 147) set(m, x, y, T.BRIDGE);
   for (let x = 150; x <= 156; x++) for (let y = 87; y <= 96; y++) set(m, x, y, T.BRIDGE);   // pier head
-  house(m, 123, 84, 5, 4, 'cabin');
-  house(m, 130, 84, 6, 4, 'stone');
-  house(m, 123, 95, 5, 4, 'stone');
-  house(m, 131, 95, 5, 4, 'cabin');
+  house(m, 123, 84, 5, 4, 'cabin', 'home', "Fisher's Hut");
+  house(m, 130, 84, 6, 4, 'stone', 'inn', 'The Salty Gull');
+  house(m, 123, 95, 5, 4, 'stone', 'shop', 'Harbour Trading Post', { shop: 'harbor' });
+  house(m, 131, 95, 5, 4, 'cabin', 'home', "Net Mender's House");
   for (const [x, y] of [[121, 90], [128, 90], [128, 93], [137, 90], [137, 93], [150, 90]]) set(m, x, y, T.LANTERN);
   for (const [x, y] of [[138, 85], [139, 85], [138, 86], [154, 88], [154, 95]]) set(m, x, y, T.BARREL);
   for (const [x, y] of [[140, 85], [155, 88], [152, 95]]) set(m, x, y, T.CRATE);
@@ -208,7 +219,8 @@ function buildOverworld() {
 
   // ---- Frostpeak camp ----
   clearing(m, 129, 22, 6, T.SNOW);
-  house(m, 124, 16, 5, 4, 'cabin');
+  house(m, 124, 16, 5, 4, 'cabin', 'lodge', "Ranger's Hut");
+  house(m, 131, 16, 5, 4, 'cabin', 'inn', 'The Frozen Flagon');
   set(m, 129, 22, T.FIRE);
   for (const [x, y] of [[133, 18], [125, 26]]) set(m, x, y, T.LANTERN);
   for (const [x, y] of [[123, 21], [123, 22]]) set(m, x, y, T.CRATE);
@@ -219,12 +231,57 @@ function buildOverworld() {
     { id: 'npc_bjorn', name: 'Trader Bjorn', x: 127, y: 24, look: 5, shop: 'camp', greet: 'Furs and elixirs. You will need both.' },
   );
 
-  // ---- Hilda's hut at the edge of the bog ----
-  clearing(m, 50, 90, 4, T.SWAMP);
-  house(m, 47, 85, 5, 4, 'cabin');
+  // ---- Mirewatch, the bog village around Hilda's hut ----
+  clearing(m, 51, 91, 7, T.SWAMP);
+  house(m, 47, 84, 5, 4, 'cabin', 'home', "Hilda's Hut");
+  house(m, 54, 84, 5, 4, 'stone', 'inn', 'The Foggy Frog');
+  house(m, 45, 94, 5, 4, 'cabin', 'shop', "Herbalist's Hut", { shop: 'mire' });
   set(m, 53, 91, T.FIRE);
-  m.safe.push({ x0: 45, y0: 84, x1: 55, y1: 95 });
-  m.npcs.push({ id: 'npc_hilda', name: 'Witch Hilda', x: 49, y: 90, look: 3, greet: 'Mind the fog, dearie. It has teeth.' });
+  for (const [x, y] of [[45, 89], [57, 92], [52, 97]]) set(m, x, y, T.LANTERN);
+  for (const [x, y] of [[57, 95], [57, 96]]) set(m, x, y, T.BARREL);
+  m.safe.push({ x0: 43, y0: 83, x1: 59, y1: 99 });
+  m.respawns.push({ x: 51, y: 90 });
+  m.npcs.push(
+    { id: 'npc_hilda', name: 'Witch Hilda', x: 49, y: 90, look: 3, greet: 'Mind the fog, dearie. It has teeth.' },
+    { id: 'npc_bogwarden', name: 'Bog Warden Eskil', x: 53, y: 94, look: 4, greet: 'Keep to the boardwalks and you might live.' },
+    { id: 'npc_mira', name: 'Herbalist Mira', x: 48, y: 92, look: 7, shop: 'mire', greet: 'Elixirs, salves and sharp things. The bog needs all three.' },
+  );
+
+  // ---- Thornwood Lodge, deep in the woods ----
+  clearing(m, 46, 22, 8, T.GRASS);
+  house(m, 41, 15, 5, 4, 'cabin', 'home', "Woodcutter's Cabin");
+  house(m, 48, 15, 7, 4, 'cabin', 'lodge', 'Thornwood Lodge');
+  house(m, 40, 25, 5, 4, 'cabin', 'shop', "Trapper's Store", { shop: 'lodge' });
+  set(m, 47, 22, T.FIRE);
+  for (const [x, y] of [[44, 20], [51, 20], [50, 27]]) set(m, x, y, T.LANTERN);
+  for (const [x, y] of [[53, 24], [53, 25]]) set(m, x, y, T.CRATE);
+  m.safe.push({ x0: 37, y0: 13, x1: 55, y1: 31 });
+  m.respawns.push({ x: 46, y: 24 });
+  m.npcs.push(
+    { id: 'npc_ranger', name: 'Ranger Brann', x: 46, y: 20, look: 2, greet: 'Quiet steps in these woods. Something is always listening.' },
+    { id: 'npc_lisa', name: 'Trapper Lisa', x: 49, y: 24, look: 6, shop: 'lodge', greet: 'Furs, potions and good leather. Fair prices for honest hunters.' },
+    { id: 'npc_logger', name: 'Logger Ivar', x: 43, y: 23, look: 5, wander: 3,
+      lines: ['Swing from the hips, not the shoulders.', 'The old trees in the north give the best wood.', 'A spider the size of a dog bit my boot yesterday!'] },
+  );
+
+  // ---- Ashford Outpost, the last stand in the ruins ----
+  rect(m, 17, 56, 19, 17, T.GRASS);
+  for (let x = 17; x <= 35; x++) { set(m, x, 56, T.FENCE); set(m, x, 72, T.FENCE); }
+  for (let y = 56; y <= 72; y++) { set(m, 17, y, T.FENCE); if (y < 63 || y > 66) set(m, 35, y, T.FENCE); }
+  house(m, 19, 58, 5, 4, 'stone', 'chapel', 'Ashford Chapel');
+  house(m, 27, 58, 6, 4, 'stone', 'inn', 'The Last Lantern');
+  house(m, 20, 67, 5, 4, 'cabin', 'shop', "Quartermaster's Store", { shop: 'outpost' });
+  house(m, 28, 67, 5, 4, 'cabin', 'home', 'Barracks');
+  set(m, 26, 68, T.FIRE);
+  for (const [x, y] of [[24, 62], [33, 66], [18, 64]]) set(m, x, y, T.LANTERN);
+  for (const [x, y] of [[33, 69], [33, 70]]) set(m, x, y, T.BARREL);
+  m.safe.push({ x0: 16, y0: 55, x1: 36, y1: 73 });
+  m.respawns.push({ x: 27, y: 66 });
+  m.npcs.push(
+    { id: 'npc_priest', name: 'Brother Aldric', x: 21, y: 63, look: 3, greet: 'May the light keep the dead in their graves.' },
+    { id: 'npc_sven', name: 'Quartermaster Sven', x: 31, y: 63, look: 4, shop: 'outpost', greet: 'Steel and potions. The dead do not haggle, and neither do I.' },
+    { id: 'npc_guard2', name: 'Sentry Hedda', x: 34, y: 65, look: 0, greet: 'Ashford stands. As long as I do.' },
+  );
 
   // ---- Dungeon entrances ----
   rect(m, 92, 10, 7, 6, T.ROCK);
@@ -243,6 +300,41 @@ function buildOverworld() {
   sign(67, 62, 'West: the Old Ruins and the Mirelands.');
   sign(42, 88, 'South: the Mirelands and the Sunken Crypt.   East: Hilda\'s hut.');
   sign(81, 76, 'South: the Southern Meadows.');
+  sign(56, 33, 'West: Thornwood Lodge.   East: Meadowby and Frostpeak.');
+  sign(38, 62, 'West: Ashford Outpost.   North: Meadowby road.');
+  sign(97, 97, 'Beware! A wobbling monarch rules this hollow.');
+
+  // ---- Boss lairs ----
+  // Gloop's Hollow in the southern meadows
+  clearing(m, 100, 100, 4, T.GRASS);
+  for (let a = 0; a < 16; a++) { const x = 100 + Math.round(Math.cos(a / 16 * Math.PI * 2) * 5), y = 100 + Math.round(Math.sin(a / 16 * Math.PI * 2) * 5); if (a % 4 !== 1) set(m, x, y, a % 2 ? T.BUSH : T.FLOWERS); }
+  // The Old Chapel in the far west of the ruins, with a graveyard
+  rect(m, 5, 49, 13, 10, T.RUIN_FLOOR);
+  for (let x = 5; x <= 17; x++) { if (r() < 0.8) set(m, x, 49, T.RUIN_WALL); if ((x < 10 || x > 12) && r() < 0.8) set(m, x, 58, T.RUIN_WALL); }
+  for (let y = 49; y <= 58; y++) { if (r() < 0.8) set(m, 5, y, T.RUIN_WALL); if (r() < 0.8) set(m, 17, y, T.RUIN_WALL); }
+  for (let y = 60; y <= 66; y += 2) for (let x = 6; x <= 16; x += 2) if (r() < 0.7) { set(m, x, y, T.GRAVE); set(m, x, y + 1, T.GRASS); }
+  for (let y = 75; y <= 81; y += 2) for (let x = 9; x <= 17; x += 2) if (r() < 0.6) { set(m, x, y, T.GRAVE); set(m, x, y + 1, T.GRASS); }
+  // Pincer's Sandbar and Wreckers' Cove on the coast
+  clearing(m, 143, 117, 3, T.SAND);
+  clearing(m, 143, 56, 4, T.SAND);
+  set(m, 143, 56, T.FIRE);
+  for (const [x, y] of [[140, 53], [141, 53], [146, 59]]) set(m, x, y, T.CRATE);
+  for (const [x, y] of [[146, 53], [140, 59]]) set(m, x, y, T.BARREL);
+  // Bandit camp in the northern woods
+  clearing(m, 70, 12, 4, T.GRASS);
+  set(m, 70, 12, T.FIRE);
+  for (const [x, y] of [[67, 10], [68, 10], [73, 14]]) set(m, x, y, T.CRATE);
+  for (const [x, y] of [[73, 10], [67, 14]]) set(m, x, y, T.BARREL);
+
+  // ---- Mining outcrops (the ore depends on the region) ----
+  const outcrop = (cx, cy, n) => {
+    for (let i = 0, made = 0; i < 40 && made < n; i++) {
+      const x = cx + Math.floor(r() * 5) - 2, y = cy + Math.floor(r() * 5) - 2, t = get(m, x, y);
+      if (t === T.WATER || t === T.MURK || t === T.BRIDGE || t === T.DIRT || t === T.ROCK) continue;
+      set(m, x, y, T.ROCK); made++;
+    }
+  };
+  for (const [x, y] of [[30, 30], [108, 72], [12, 84], [144, 70], [138, 32], [118, 12], [30, 120], [100, 50], [88, 104], [22, 40]]) outcrop(x, y, 6);
 
   // ---- Treasure chests (tier decides the loot) ----
   const chests = [
@@ -252,6 +344,7 @@ function buildOverworld() {
     [144, 112, 3], [144, 62, 3], [144, 44, 3],
     [10, 98, 3], [32, 122, 3], [52, 118, 3],
     [114, 8, 4], [142, 10, 4], [152, 34, 4], [120, 40, 4],
+    [60, 46, 1], [120, 70, 2], [6, 40, 2], [36, 98, 3], [144, 64, 3], [132, 8, 4], [12, 53, 3], [104, 100, 1],
   ];
   for (const [x, y, tier] of chests) {
     const ground = GROUND[biomeAt(x, y)];
@@ -273,6 +366,15 @@ function buildOverworld() {
     { type: 'icewolf', x0: 108, y0: 4, x1: 156, y1: 40, count: 12 },
     { type: 'yeti', x0: 128, y0: 2, x1: 156, y1: 18, count: 6 },
     { type: 'frostjaw', x0: 146, y0: 3, x1: 155, y1: 10, count: 1 },
+    { type: 'boar', x0: 84, y0: 72, x1: 118, y1: 124, count: 10 },
+    { type: 'boar', x0: 44, y0: 40, x1: 66, y1: 60, count: 6 },
+    { type: 'spider', x0: 8, y0: 4, x1: 60, y1: 38, count: 12 },
+    { type: 'wraith', x0: 6, y0: 46, x1: 42, y1: 88, count: 9 },
+    { type: 'pirate', x0: 136, y0: 48, x1: 147, y1: 66, count: 8 },
+    { type: 'wisp', x0: 4, y0: 94, x1: 58, y1: 126, count: 10 },
+    { type: 'slimeking', x0: 99, y0: 99, x1: 101, y1: 101, count: 1 },
+    { type: 'lich', x0: 9, y0: 51, x1: 13, y1: 54, count: 1 },
+    { type: 'crabking', x0: 142, y0: 116, x1: 144, y1: 118, count: 1 },
   );
 
   // ---- Regions shown as title cards (named places first, then the biome) ----
@@ -280,16 +382,34 @@ function buildOverworld() {
     { name: 'Meadowby', sub: 'A quiet town at the heart of the Wildmark', x0: 67, y0: 50, x1: 92, y1: 75 },
     { name: 'Saltmere', sub: 'Harbour town on the eastern sea', x0: 119, y0: 81, x1: 157, y1: 102 },
     { name: 'Frostpeak Camp', sub: 'The last fire before the glacier', x0: 121, y0: 14, x1: 137, y1: 29, climate: 'snow' },
-    { name: 'Hilda\'s Hut', sub: 'Smoke and strange smells', x0: 45, y0: 84, x1: 55, y1: 95, climate: 'fog' },
-    { name: 'The Sunken Crypt', sub: 'Abandon hope', x0: 16, y0: 106, x1: 28, y1: 117, climate: 'fog' },
+    { name: 'Mirewatch', sub: 'Lanterns against the fog', x0: 43, y0: 83, x1: 59, y1: 99, climate: 'fog' },
+    { name: 'Thornwood Lodge', sub: 'A warm fire in the deep woods', x0: 37, y0: 13, x1: 55, y1: 31 },
+    { name: 'Ashford Outpost', sub: 'The last lantern in the ruins', x0: 16, y0: 55, x1: 36, y1: 73 },
+    { name: 'The Sunken Crypt', sub: 'Abandon hope', x0: 16, y0: 106, x1: 28, y1: 117, climate: 'fog', lv: [16, 25] },
+    { name: "Gloop's Hollow", sub: 'Something big and wobbly lives here', x0: 95, y0: 95, x1: 105, y1: 105, lv: [8, 8] },
+    { name: 'The Old Chapel', sub: 'Morvath waits among the graves', x0: 4, y0: 48, x1: 18, y1: 67, climate: 'fog', lv: [18, 18] },
+    { name: "Pincer's Sandbar", sub: 'The sand moves on its own', x0: 139, y0: 113, x1: 147, y1: 121, lv: [14, 14] },
+    { name: "Wreckers' Cove", sub: 'Pirates lure ships onto the rocks', x0: 137, y0: 50, x1: 148, y1: 62, lv: [8, 12] },
+    { name: 'Bandit Camp', sub: 'Smoke and stolen goods', x0: 65, y0: 8, x1: 75, y1: 16, lv: [6, 8] },
   );
+  for (const g of m.regions) if (m.safe.some((z) => g.x0 >= z.x0 - 1 && g.x1 <= z.x1 + 1 && g.y0 >= z.y0 - 1 && g.y1 <= z.y1 + 1)) g.safe = true;
+  m.landmarks = [
+    { kind: 'town', name: 'Meadowby', x: 80, y: 63 }, { kind: 'town', name: 'Saltmere', x: 130, y: 91 },
+    { kind: 'town', name: 'Frostpeak Camp', x: 129, y: 22 }, { kind: 'town', name: 'Thornwood Lodge', x: 46, y: 22 },
+    { kind: 'town', name: 'Ashford Outpost', x: 26, y: 64 }, { kind: 'town', name: 'Mirewatch', x: 51, y: 91 },
+    { kind: 'house', name: 'Hearthside (housing)', x: 88, y: 53 },
+    { kind: 'boss', name: 'King Gloop', lv: 8, x: 100, y: 100 }, { kind: 'boss', name: 'Old Pincer', lv: 14, x: 143, y: 117 },
+    { kind: 'boss', name: 'Morvath the Lich', lv: 18, x: 11, y: 53 }, { kind: 'boss', name: 'Frostjaw', lv: 32, x: 150, y: 6 },
+    { kind: 'dungeon', name: 'Bone Hollow · The Bone King', lv: 15, x: 95, y: 15 },
+    { kind: 'dungeon', name: 'Sunken Crypt · The Drowned Lord', lv: 25, x: 22, y: 110 },
+  ];
   m.biomeRegions = {
-    s: { name: 'Frostpeak', sub: 'Where the wind never sleeps', climate: 'snow' },
-    w: { name: 'Whispering Woods', sub: 'Wolves and worse' },
-    m: { name: 'The Meadows', sub: 'Green fields as far as the eye can see' },
-    r: { name: 'The Old Ruins', sub: 'A village the dead refuse to leave' },
-    c: { name: 'The Eastern Shore', sub: 'Salt, sand and crabs' },
-    x: { name: 'The Mirelands', sub: 'Mind the fog', climate: 'fog' },
+    s: { name: 'Frostpeak', sub: 'Where the wind never sleeps', climate: 'snow', lv: [20, 32] },
+    w: { name: 'Whispering Woods', sub: 'Wolves and worse', lv: [4, 15] },
+    m: { name: 'The Meadows', sub: 'Green fields as far as the eye can see', lv: [1, 8] },
+    r: { name: 'The Old Ruins', sub: 'A village the dead refuse to leave', lv: [9, 18] },
+    c: { name: 'The Eastern Shore', sub: 'Salt, sand and crabs', lv: [7, 14] },
+    x: { name: 'The Mirelands', sub: 'Mind the fog', climate: 'fog', lv: [12, 25] },
   };
   const code = { snow: 's', woods: 'w', meadow: 'm', ruins: 'r', coast: 'c', swamp: 'x' };
   let grid = '';
@@ -297,6 +417,8 @@ function buildOverworld() {
   m.biomeGrid = grid;
 
   for (const n of m.npcs) if (BLOCKING.has(get(m, n.x, n.y))) set(m, n.x, n.y, T.DIRT);
+  // Keep the step in front of every door clear
+  for (const b of m.buildings) { const dx = b.x + Math.floor(b.w / 2), dy = b.y + b.h; if (BLOCKING.has(get(m, dx, dy))) set(m, dx, dy, T.DIRT); }
   return m;
 }
 
@@ -337,6 +459,126 @@ function buildDungeon(id, name, seed, size, spawns, theme) {
   return m;
 }
 
+// ---------- Interiors ----------
+const KEEPERS = {
+  inn: ['Innkeeper Greta', 'Innkeeper Olle', 'Innkeeper Runa', 'Innkeeper Pell', 'Innkeeper Mats'],
+  shop: ['Shopkeeper Ebba', 'Clerk Tor', 'Shopkeeper Liv', 'Clerk Arne', 'Shopkeeper Kaja'],
+  smithy: ['Apprentice Kalle'],
+};
+const INN_LINES = ['Rest your feet, traveller. The stew is almost ready.', 'Heard a monster roar out east last night.', 'No fighting in here, mind you!', 'The ale is cold and the fire is warm.'];
+function buildInterior(id, b, out, n) {
+  const big = b.kind === 'inn' || b.kind === 'lodge' || b.kind === 'chapel';
+  const W = Math.max(11, b.w * 2 + 1), H = big ? 10 : 8;
+  const m = makeMap(id, b.name || 'House', W, H, T.INWALL);
+  m.theme = 'interior'; m.style = b.style;
+  rect(m, 1, 2, W - 2, H - 3, T.FLOOR);
+  const dx = Math.floor(W / 2), ox = b.x + Math.floor(b.w / 2), oy = b.y + b.h - 1;
+  set(m, dx, H - 1, T.DOOR);
+  m.portals.push({ x: dx, y: H - 1, to: out.id, tx: ox, ty: oy + 1 });
+  out.portals.push({ x: ox, y: oy, to: id, tx: dx, ty: H - 2 });
+  m.safe.push({ x0: 0, y0: 0, x1: W, y1: H });
+  m.respawns.push({ x: dx, y: H - 2 });
+  const free = (x, y) => x !== dx && get(m, x, y) === T.FLOOR;
+  const put = (x, y, t) => { if (free(x, y)) set(m, x, y, t); };
+  put(1, H - 2, T.LANTERN); put(W - 2, H - 2, T.LANTERN);
+  const keeper = (list, extra) => m.npcs.push({ id: 'npc_' + id, name: list[(b.kindIdx ?? n) % list.length], x: 3, y: 3, look: (n * 3) % 8, ...extra });
+  switch (b.kind) {
+    case 'inn':
+      for (let x = 1; x <= 5; x++) put(x, 2, T.COUNTER);
+      put(W - 2, 2, T.FIRE); put(W - 3, 2, T.BARREL); put(W - 4, 2, T.BARREL);
+      for (const [x, y] of [[dx + 2, 5], [dx + 4, 5], [dx + 2, 7], [dx + 4, 7], [2, 6], [3, 6]]) put(x, y, T.TABLE);
+      for (let y = 4; y <= 7; y++) for (let x = dx - 1; x <= dx + 1; x++) if (get(m, x, y) === T.FLOOR) set(m, x, y, T.RUG);
+      keeper(KEEPERS.inn, { wander: 1, lines: INN_LINES });
+      break;
+    case 'shop':
+      for (let x = 1; x <= 4; x++) put(x, 2, T.COUNTER);
+      for (let x = dx + 1; x <= W - 2; x++) put(x, 2, T.SHELF);
+      put(W - 2, 4, T.CRATE); put(W - 2, 5, T.CRATE); put(1, 5, T.BARREL);
+      keeper(KEEPERS.shop, { shop: b.shop, greet: 'Have a look around. Everything is for sale.' });
+      break;
+    case 'smithy':
+      put(1, 2, T.FIRE); put(2, 2, T.FIRE); put(4, 4, T.ANVIL); put(W - 2, 2, T.SHELF); put(W - 3, 2, T.SHELF);
+      put(W - 2, 4, T.BARREL); put(W - 2, 5, T.CRATE);
+      keeper(KEEPERS.smithy, { shop: b.shop, x: 5, y: 3, greet: 'Master Borg is outside. I can sell you his work all the same.' });
+      break;
+    case 'chapel':
+      for (let x = dx - 1; x <= dx + 1; x++) set(m, x, 2, T.COUNTER);
+      put(dx - 2, 2, T.LANTERN); put(dx + 2, 2, T.LANTERN);
+      for (const y of [4, 6]) for (let x = 1; x < W - 1; x++) if (Math.abs(x - dx) > 1 && x !== 1 && x !== W - 2) put(x, y, T.TABLE);
+      for (let y = 3; y <= H - 2; y++) if (get(m, dx, y) === T.FLOOR) set(m, dx, y, T.RUG);
+      break;
+    case 'lodge':
+      put(1, 2, T.BED); put(1, 4, T.BED); put(W - 2, 2, T.FIRE); put(W - 3, 2, T.SHELF); put(3, 2, T.SHELF);
+      for (const [x, y] of [[dx + 2, 5], [dx + 3, 5], [2, 7]]) put(x, y, T.TABLE);
+      put(W - 2, 6, T.CRATE); put(W - 2, 7, T.BARREL); put(dx - 2, 6, T.PLANT);
+      for (let y = 4; y <= 6; y++) for (let x = dx - 1; x <= dx + 1; x++) if (get(m, x, y) === T.FLOOR) set(m, x, y, T.RUG);
+      break;
+    default: // home
+      put(1, 2, T.BED); put(3, 2, T.SHELF); put(W - 2, 2, T.FIRE); put(W - 3, 4, T.TABLE); put(W - 2, H - 3, T.PLANT);
+      put(1, 4, T.BARREL);
+      for (let y = 4; y <= 5; y++) for (let x = dx - 1; x <= dx + 1; x++) if (get(m, x, y) === T.FLOOR) set(m, x, y, T.RUG);
+  }
+  return m;
+}
+
+// ---------- Hearthside, the housing district ----------
+function buildHearth() {
+  const W = 44, H = 34;
+  const m = makeMap('hearth', 'Hearthside', W, H, T.GRASS);
+  m.theme = 'overworld';
+  const r = rng(99);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) set(m, x, y, T.TREE);
+    else if (r() < 0.05) set(m, x, y, T.FLOWERS);
+  }
+  rect(m, 21, 4, 2, H - 4, T.DIRT);
+  rect(m, 4, 16, W - 8, 2, T.DIRT);
+  m.homeDoors = [];
+  for (const [x, y] of [[5, 6], [12, 6], [26, 6], [33, 6], [5, 20], [12, 20], [26, 20], [33, 20]]) {
+    for (let fx = x - 1; fx <= x + 6; fx++) { set(m, fx, y - 1, T.FENCE); }
+    for (let fy = y - 1; fy <= y + 6; fy++) { set(m, x - 1, fy, T.FENCE); set(m, x + 6, fy, T.FENCE); }
+    for (let fx = x - 1; fx <= x + 6; fx++) if (fx !== x + 2 && fx !== x + 3) set(m, fx, y + 6, T.FENCE);
+    rect(m, x, y + 4, 6, 2, T.GRASS);
+    for (let i = 0; i < 4; i++) set(m, x + [0, 1, 4, 5][i], y + 5, T.FLOWERS);
+    set(m, x + 2, y + 4, T.DIRT); set(m, x + 3, y + 4, T.DIRT); set(m, x + 2, y + 5, T.DIRT); set(m, x + 3, y + 5, T.DIRT);
+    if (y === 6) rect(m, x + 2, y + 6, 2, 16 - (y + 6), T.DIRT); else rect(m, x + 2, y + 6, 2, 1, T.DIRT);
+    house(m, x, y, 6, 4, (x + y) % 3 ? 'cabin' : 'stone', 'player', 'A home in Hearthside');
+    m.homeDoors.push({ x: x + 3, y: y + 3 });
+    m.portals.push({ x: x + 3, y: y + 3, to: '@home' });
+  }
+  rect(m, 4, 27, W - 8, 2, T.DIRT);   // lane past the lower row of houses
+  for (const [x, y] of [[20, 10], [23, 10], [20, 24], [23, 24], [19, 15], [24, 18]]) set(m, x, y, T.LANTERN);
+  set(m, 24, 14, T.WELL);
+  for (const [x, y] of [[3, 29], [40, 29], [3, 3], [40, 3]]) set(m, x, y, T.BUSH);
+  rect(m, 18, H - 2, 8, 2, T.GRASS);   // open gap so the exit path is visible
+  rect(m, 21, H - 2, 2, 2, T.DIRT);
+  set(m, 18, H - 2, T.BUSH); set(m, 25, H - 2, T.BUSH);
+  m.portals.push({ x: 21, y: H - 1, to: 'overworld', tx: 88, ty: 55 }, { x: 22, y: H - 1, to: 'overworld', tx: 88, ty: 55 });
+  set(m, 24, 30, T.SIGN); m.signs.push({ x: 24, y: 30, text: 'Hearthside. Once you own a home, every door here leads to it. Speak to Steward Edda.' });
+  m.safe.push({ x0: 0, y0: 0, x1: W, y1: H });
+  m.respawns.push({ x: 21, y: 30 });
+  m.npcs.push({ id: 'npc_steward', name: 'Steward Edda', x: 19, y: 29, look: 7, housing: true, greet: 'Welcome to Hearthside! A home of your own is only 500 gold.' });
+  m.regions.push({ name: 'Hearthside', sub: 'The housing district', x0: 0, y0: 0, x1: W, y1: H, safe: true });
+  return m;
+}
+
+// A player's own home: built on demand, one per player
+export const HOUSE_PRICE = 500;
+export function buildHome(id, owner) {
+  const W = 15, H = 11;
+  const m = makeMap(id, `${owner}'s Home`, W, H, T.INWALL);
+  m.theme = 'interior'; m.style = 'cabin'; m.home = true;
+  rect(m, 1, 2, W - 2, H - 3, T.FLOOR);
+  set(m, 7, H - 1, T.DOOR);
+  m.portals.push({ x: 7, y: H - 1, to: '@back' });
+  for (const [x, y, t] of [[1, 2, T.BED], [2, 2, T.BED], [4, 2, T.SHELF], [5, 2, T.SHELF], [10, 2, T.FIRE], [12, 2, T.STASH], [13, 2, T.STASH],
+    [11, 5, T.TABLE], [12, 5, T.TABLE], [1, 8, T.PLANT], [13, 8, T.PLANT], [1, 9, T.LANTERN], [13, 9, T.LANTERN], [1, 5, T.BARREL], [2, 5, T.CRATE]]) set(m, x, y, t);
+  for (let y = 4; y <= 7; y++) for (let x = 6; x <= 8; x++) set(m, x, y, T.RUG);
+  m.safe.push({ x0: 0, y0: 0, x1: W, y1: H });
+  m.respawns.push({ x: 7, y: H - 2 });
+  return m;
+}
+
 export function buildWorld() {
   const overworld = buildOverworld();
   const cave = buildDungeon('cave', 'Bone Hollow', 4242, 40, [
@@ -347,7 +589,18 @@ export function buildWorld() {
     { type: 'bat', count: 5 }, { type: 'zombie', count: 14, minY: 10 }, { type: 'drowned', boss: true },
   ], 'crypt');
   crypt.portals.push({ x: 10, y: 3, to: 'overworld', tx: 22, ty: 111 });
-  return { overworld, cave, crypt };
+  const hearth = buildHearth();
+  const world = { overworld, cave, crypt, hearth };
+  let n = 0;
+  const kinds = {};
+  for (const b of overworld.buildings) {
+    const ox = b.x + Math.floor(b.w / 2), oy = b.y + b.h - 1;
+    if (b.kind === 'gate') { overworld.portals.push({ x: ox, y: oy, to: b.to, tx: b.tx, ty: b.ty }); continue; }
+    const id = 'in' + n;
+    b.kindIdx = kinds[b.kind] = (kinds[b.kind] ?? -1) + 1;
+    world[id] = buildInterior(id, b, overworld, n++);
+  }
+  return world;
 }
 
 export function walkable(map, x, y) {

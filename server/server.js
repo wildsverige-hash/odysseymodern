@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { buildWorld, walkable, inSafeZone, T } from './world.js';
+import { buildWorld, buildHome, HOUSE_PRICE, walkable, inSafeZone, T } from './world.js';
 import { MONSTERS, SHOPS, QUESTS, xpForLevel } from './data.js';
 import { SKILLS, skillLevel, skillXpAt, TREES, ORES, oreAt, FISH, fishAt, RECIPES, STUMP_OF, REGROW_MS, actionMs, successChance, burnChance } from './skills.js';
 import { CLASSES, SPELLS, TALENTS, TALENT_BY_ID, TIER_REQ, talentPoints, MAX_LEVEL } from './classes.js';
@@ -18,6 +18,7 @@ const ROOT = path.resolve(__dirname, '..');
 const CLIENT_DIR = path.join(ROOT, 'client');
 const TICK_MS = 100;
 const INV_SIZE = 20;
+const STASH_SIZE = 40;
 
 // Starts a game server. Used both by the dedicated server (server/main.js)
 // and by the desktop app, which hosts a local server for offline/LAN play.
@@ -54,7 +55,7 @@ const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const DAY_MS = 12 * 60 * 1000;          // one in-game day = 12 real minutes
 const weather = { rain: false, until: Date.now() + 4 * 60 * 1000 };
 for (const map of Object.values(maps)) for (const n of map.npcs) { n.home = { x: n.x, y: n.y }; n.dir = 'down'; n.moveTick = rand(0, 30); }
-const WORLD_VERSION = 2;   // bump when the map layout changes so old saves start in town
+const WORLD_VERSION = 3;   // bump when the map layout changes so old saves start in town
 const NPC_NAMES = {};
 for (const map of Object.values(maps)) for (const n of map.npcs) NPC_NAMES[n.id] = n.name;
 const QUEST_BY_ID = Object.fromEntries(QUESTS.map((q) => [q.id, q]));
@@ -119,7 +120,7 @@ function defaultChar(look, cls) {
   return {
     look, cls, map: 'overworld', x: s.x, y: s.y, dir: 'down', level: 1, xp: 0, gold: 20,
     hp: 9999, mp: 9999, en: 100, ...starterKit(cls), talents: {}, quests: {}, chests: {},
-    kills: 0, deaths: 0, bossKills: 0, skills: {}, wv: WORLD_VERSION,
+    kills: 0, deaths: 0, bossKills: 0, skills: {}, house: false, stash: [], wv: WORLD_VERSION,
   };
 }
 // Characters from before classes existed get the class picked at login and a fresh kit.
@@ -225,7 +226,7 @@ const respecCost = (p) => p.level * 25;
 function charPayload(p) {
   const spent = Object.values(p.talents).reduce((a, b) => a + b, 0);
   return {
-    t: 'char', cls: p.cls, gold: p.gold, level: p.level,
+    t: 'char', cls: p.cls, gold: p.gold, level: p.level, house: !!p.house,
     inv: p.inv.map(describe), eq: Object.fromEntries(SLOTS.map((s) => [s, describe(p.eq[s])])),
     talents: p.talents, points: talentPoints(p.level) - spent, respecCost: respecCost(p),
     spells: knownSpells(p).map((id) => ({ id, ...SPELLS[id], cost: spellCost(p, id), cd: spellCd(p, id) })),
@@ -336,10 +337,17 @@ function openChest(p, map, x, y) {
   charDirty(p);
 }
 
+// Where a map sits in the overworld, for the world map (M)
+function worldPos(m) {
+  if (m.id === 'overworld') return null;
+  if (m.id === 'hearth' || m.home) return { x: 88, y: 54 };
+  const out = m.portals.find((q) => q.to === 'overworld');
+  return out ? { x: out.tx, y: out.ty - 1 } : null;
+}
 function mapPayload(mapId) {
   const m = maps[mapId];
   return { t: 'map', id: m.id, name: m.name, w: m.w, h: m.h, tiles: m.tiles, buildings: m.buildings, theme: m.theme,
-    regions: m.regions, biomeGrid: m.biomeGrid, biomeRegions: m.biomeRegions,
+    regions: m.regions, biomeGrid: m.biomeGrid, biomeRegions: m.biomeRegions, landmarks: m.landmarks, style: m.style, home: !!m.home, worldPos: worldPos(m),
     npcs: m.npcs.map(({ id, name, x, y, look, dir }) => ({ id, name, x, y, look, dir })) };
 }
 
@@ -349,7 +357,7 @@ function persist(p) {
   acc.char = {
     look: p.look, cls: p.cls, map: p.map, x: p.x, y: p.y, dir: p.dir, level: p.level, xp: p.xp, gold: p.gold,
     hp: p.hp, mp: Math.floor(p.mp), en: Math.floor(p.en), inv: p.inv, eq: p.eq, talents: p.talents,
-    quests: p.quests, chests: p.chests, kills: p.kills, deaths: p.deaths, bossKills: p.bossKills, skills: p.skills, wv: WORLD_VERSION,
+    quests: p.quests, chests: p.chests, kills: p.kills, deaths: p.deaths, bossKills: p.bossKills, skills: p.skills, house: !!p.house, stash: p.stash, wv: WORLD_VERSION,
   };
   accountsDirty = true;
 }
@@ -796,7 +804,7 @@ function handle(p, msg) {
       if (!walkable(map, nx, ny) || occupied(p.map, nx, ny, p)) return;
       p.x = nx; p.y = ny;
       const portal = map.portals.find((q) => q.x === nx && q.y === ny);
-      if (portal) changeMap(p, portal.to, portal.tx, portal.ty);
+      if (portal) usePortal(p, portal);
       for (const d of drops.values()) {
         if (d.map !== p.map || d.x !== p.x || d.y !== p.y) continue;
         if (d.owner && d.owner !== p.id && now < d.ownerUntil && players.has(d.owner)) { sys(p, 'That loot belongs to someone else for a few more seconds.', '#c8b890'); continue; }
@@ -951,6 +959,7 @@ function handle(p, msg) {
         return;
       }
       if (tile === T.CHEST) return openChest(p, map, tx, ty);
+      if (tile === T.STASH) return map.home ? openStash(p) : undefined;
       if (p.gather) { stopGather(p); return; }
       const npc = map.npcs.find((n) => n.x === tx && n.y === ty)
         || map.npcs.find((n) => Math.abs(n.x - p.x) + Math.abs(n.y - p.y) === 1);
@@ -962,6 +971,11 @@ function handle(p, msg) {
       npc.dir = ({ up: 'down', down: 'up', left: 'right', right: 'left' })[p.dir];
       npc.talkUntil = now + 4000;
       p.dialogNpc = npc.id;
+      if (npc.housing) {
+        return send(p, { t: 'dialog', npc: npc.name, npcId: npc.id, buy: p.house ? null : `Buy a home (${HOUSE_PRICE} gold)`,
+          text: p.house ? 'Welcome back! Every door in Hearthside opens onto your own home. Your storage chest is inside, by the hearth.'
+            : `A cosy home with a bed, a hearth for cooking and a storage chest with ${STASH_SIZE} slots. Only ${HOUSE_PRICE} gold, and it is yours forever.` });
+      }
       const ready = Object.entries(p.quests).map(([id, s]) => [QUEST_BY_ID[id], s]).find(([q, s]) => q && turninOf(q) === npc.id && questReady(q, s));
       if (ready) return send(p, { t: 'dialog', npc: npc.name, npcId: npc.id, text: ready[0].done, quest: questView(ready[0]), mode: 'turnin', shop: !!npc.shop });
       const offer = questOffers(p, npc.id)[0];
@@ -984,6 +998,18 @@ function handle(p, msg) {
       return;
     }
     case 'ptrade': return tradeMsg(p, msg);
+    case 'worldmap': { const o = mapPayload('overworld'); o.t = 'worldmap'; return send(p, o); }
+    case 'buyhouse': {
+      const npc = maps[p.map].npcs.find((n) => n.id === p.dialogNpc);
+      if (!npc?.housing || dist(npc, p) > 2 || p.house) return;
+      if (p.gold < HOUSE_PRICE) return sys(p, `You need ${HOUSE_PRICE} gold to buy a home.`, '#ff7b7b');
+      p.gold -= HOUSE_PRICE; p.house = true;
+      sys(p, 'You bought a home in Hearthside! Walk through any door here to go inside.', '#7dff9b');
+      send(p, { t: 'fx', kind: 'questDone', x: p.x, y: p.y, id: p.id, title: 'A Home of Your Own' });
+      charDirty(p); persist(p);
+      return;
+    }
+    case 'stash': return stashMsg(p, msg);
     case 'quest': {
       const q = QUEST_BY_ID[msg.id];
       const npc = maps[p.map].npcs.find((n) => n.id === p.dialogNpc);
@@ -1093,12 +1119,60 @@ function login(ws, msg) {
   p.eq = Object.fromEntries(SLOTS.map((s) => [s, p.eq?.[s] || null]));
   p.kills = p.kills || 0; p.deaths = p.deaths || 0; p.bossKills = p.bossKills || 0;
   p.skills = p.skills || {};
+  p.stash = Array.from({ length: STASH_SIZE }, (_, i) => p.stash?.[i] || null);
+  if (p.map?.startsWith('home_')) { if (p.house) ensureHome(p); else p.map = 'hearth'; }
   if (c.wv !== WORLD_VERSION || !maps[p.map] || !walkable(maps[p.map], p.x, p.y)) Object.assign(p, { map: 'overworld', ...maps.overworld.respawns[0] });
   p.hp = p.hp > 0 ? p.hp : 9999; p.mp = p.mp ?? 9999; p.en = p.en ?? 100;
   refresh(p);
   return { player: p };
 }
 
+
+// ---------- Portals, homes and storage ----------
+const homeId = (p) => `home_${p.name.toLowerCase()}`;
+function ensureHome(p) {
+  const id = homeId(p);
+  if (!maps[id]) maps[id] = buildHome(id, p.name);
+  return id;
+}
+function usePortal(p, portal) {
+  if (portal.to === '@home') {
+    if (!p.house) {
+      p.y = portal.y + 1;
+      send(p, { t: 'teleport', x: p.x, y: p.y });
+      return sys(p, 'This door is locked. Speak to Steward Edda to buy a home in Hearthside.', '#c8b890');
+    }
+    p.homeBack = { map: p.map, x: portal.x, y: portal.y + 1 };
+    return changeMap(p, ensureHome(p), 7, 9);
+  }
+  if (portal.to === '@back') {
+    const b = p.homeBack || { map: 'hearth', ...maps.hearth.respawns[0] };
+    return changeMap(p, b.map, b.x, b.y);
+  }
+  changeMap(p, portal.to, portal.tx, portal.ty);
+}
+function openStash(p) {
+  p.stashOpen = true;
+  send(p, { t: 'stash', items: p.stash.map(describe) });
+}
+function stashMsg(p, msg) {
+  if (p.map !== homeId(p) || p.dead) return;
+  const i = Number(msg.slot);
+  const move = (from, to, fi) => {
+    const it = from[fi];
+    if (!it) return false;
+    if (!isEquip(it)) {
+      for (const s of to) if (s && !isEquip(s) && s.k === it.k && s.n < 99) { const n = Math.min(99 - s.n, it.n); s.n += n; it.n -= n; if (it.n <= 0) { from[fi] = null; return true; } }
+    }
+    const e = to.findIndex((s) => !s);
+    if (e < 0) return false;
+    to[e] = it; from[fi] = null; return true;
+  };
+  if (msg.action === 'put' && i >= 0 && i < INV_SIZE) { if (!move(p.inv, p.stash, i)) sys(p, 'Your storage chest is full.', '#ff7b7b'); }
+  else if (msg.action === 'take' && i >= 0 && i < STASH_SIZE) { if (!move(p.stash, p.inv, i)) sys(p, 'Your bag is full.', '#ff7b7b'); }
+  else return;
+  charDirty(p); openStash(p);
+}
 
 // ---------- Gathering skills ----------
 const regrow = [];

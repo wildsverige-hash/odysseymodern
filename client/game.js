@@ -1,18 +1,21 @@
 import {
   TS, T, drawGround, drawTallProp, buildingImage, buildingWindows, drawSmoke, shadow, drawHumanoid,
   drawMonster, drawNpc, drawItemIcon, drawButterfly, drawBird, setLampsOn, setMapTheme, LOOKS,
-  drawHero, drawHeroFlat, drawIcon, drawSpellIcon, RARITY_COLOR, CLASS_STYLE,
+  drawHero, drawHeroFlat, drawIcon, drawSpellIcon, RARITY_COLOR, CLASS_STYLE, setMapStyle,
 } from './art.js';
 import { Particles, HIT_COLORS } from './fx.js';
 import { skyAt, clockText, applyLighting } from './light.js';
 import { audio } from './audio.js';
 
 const BLOCKING = new Set([T.WATER, T.TREE, T.WALL, T.ROCK, T.CAVE_WALL, T.WELL, T.FIRE, T.ROOF, T.DEAD_TREE, T.LANTERN, T.BARREL, T.CRATE, T.TORCH,
-  T.SNOW_TREE, T.SWAMP_TREE, T.MURK, T.RUIN_WALL, T.PALM, T.CHEST, T.SIGN, T.STUMP, T.RUBBLE]);
-const TALL = new Set([T.TREE, T.DEAD_TREE, T.BUSH, T.ROCK, T.WELL, T.FIRE, T.LANTERN, T.BARREL, T.CRATE, T.SNOW_TREE, T.SWAMP_TREE, T.PALM, T.CHEST, T.SIGN, T.STUMP, T.RUBBLE]);
+  T.SNOW_TREE, T.SWAMP_TREE, T.MURK, T.RUIN_WALL, T.PALM, T.CHEST, T.SIGN, T.STUMP, T.RUBBLE,
+  T.GRAVE, T.INWALL, T.BED, T.TABLE, T.SHELF, T.ANVIL, T.COUNTER, T.STASH, T.FENCE, T.PLANT]);
+const TALL = new Set([T.TREE, T.DEAD_TREE, T.BUSH, T.ROCK, T.WELL, T.FIRE, T.LANTERN, T.BARREL, T.CRATE, T.SNOW_TREE, T.SWAMP_TREE, T.PALM, T.CHEST, T.SIGN, T.STUMP, T.RUBBLE,
+  T.BED, T.TABLE, T.SHELF, T.ANVIL, T.COUNTER, T.STASH, T.PLANT, T.FENCE, T.GRAVE]);
 const DUSTY = new Set([T.DIRT, T.SAND, T.CAVE_FLOOR, T.DOOR, T.STAIRS_DOWN, T.STAIRS_UP, T.SNOW, T.RUIN_FLOOR, T.SWAMP]);
-const BOSSES = new Set(['boneking', 'drowned', 'frostjaw']);
-const BOSS_LIGHT = { boneking: 'rgba(255,40,90,A)', drowned: 'rgba(60,255,200,A)', frostjaw: 'rgba(120,200,255,A)' };
+const BOSSES = new Set(['boneking', 'drowned', 'frostjaw', 'slimeking', 'lich', 'crabking']);
+const BOSS_LIGHT = { boneking: 'rgba(255,40,90,A)', drowned: 'rgba(60,255,200,A)', frostjaw: 'rgba(120,200,255,A)', slimeking: 'rgba(120,255,90,A)', lich: 'rgba(190,100,255,A)', crabking: 'rgba(255,120,80,A)' };
+const GLOW_MONSTER = { wisp: 'rgba(120,255,180,A)', wraith: 'rgba(150,190,255,A)' };
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right' };
 const GOOD_NAMES = { gold: 'Gold', potion: 'Healing Potion', bigpotion: 'Greater Potion', elixir: 'Troll Elixir', manapot: 'Mana Potion', bigmana: 'Greater Mana Potion' };
@@ -51,9 +54,9 @@ let camX = 0, camY = 0, shake = 0, hurtFlash = 0, lightning = 0, nextBirds = 0, 
 let target = null;
 let lastMoveSent = 0, lastFrame = performance.now(), lastHud = 0, lastAmb = 0;
 let mmBase = null;
-let region = null, climate = null, fogs = [], snowFlakes = [], dialogQuest = null;
+let regionInfo = null, region = null, climate = null, fogs = [], snowFlakes = [], dialogQuest = null;
 const held = [];
-let gathering = null, telegraphs = [], ptrade = null, ptInvite = null;
+let stashOpen = false, gathering = null, telegraphs = [], ptrade = null, ptInvite = null;
 
 // ---------- canvas sizing ----------
 function resize() {
@@ -206,6 +209,8 @@ function onMessage(m) {
     case 'gather': gathering = m.stop ? null : { ...m, start: performance.now() }; break;
     case 'ptradeInvite': showTradeInvite(m); break;
     case 'ptrade': onPTrade(m); break;
+    case 'stash': openStash(m.items); break;
+    case 'worldmap': worldCache = { ...m, base: tileCanvas(m) }; wmCentroids = null; drawWorldMap(performance.now()); break;
     case 'chat': addChat(m.from, m.text, m.color, m.id); break;
     case 'fx': onFx(m); break;
     case 'shop': closeDialog(); openShop(m); openWin('inventory'); break;
@@ -221,7 +226,8 @@ let mapsSeen = 0;
 function loadMap(m) {
   map = m; ents.clear(); drops = []; ghosts = []; me = null; telegraphs = []; gathering = null;
   $('shop').classList.add('hidden'); closeDialog();
-  setMapTheme(m.theme); region = null; climate = null;
+  setMapTheme(m.theme); setMapStyle(m.style); region = null; climate = null;
+  $('stash').classList.add('hidden'); stashOpen = false;
   npcs = m.npcs.map((n) => ({ ...n, rx: n.x, ry: n.y, walk: 0 }));
   butterflies = []; fireflies = []; birds = [];
   buildMinimap();
@@ -750,6 +756,7 @@ function renderInventory() {
       el.onmouseleave = hideTip;
       el.onclick = (e) => {
         hideTip();
+        if (stashOpen) { send({ t: 'stash', action: 'put', slot: i }); audio.play('item'); return; }
         if (ptrade) { send({ t: 'ptrade', action: 'offer', slot: i }); audio.play('ui'); return; }
         if (e.shiftKey) { send({ t: 'drop', slot: i }); audio.play('ui'); return; }
         send({ t: 'use', slot: i });
@@ -898,6 +905,7 @@ function openDialog(m) {
   $('dlg-accept').classList.toggle('hidden', m.mode !== 'offer');
   $('dlg-complete').classList.toggle('hidden', m.mode !== 'turnin');
   $('dlg-trade').classList.toggle('hidden', !m.shop);
+  $('dlg-buy').classList.toggle('hidden', !m.buy); if (m.buy) $('dlg-buy').textContent = m.buy;
   $('dialog').classList.remove('hidden');
   audio.play('talk');
 }
@@ -905,6 +913,7 @@ function closeDialog() { $('dialog').classList.add('hidden'); dialogQuest = null
 $('dlg-accept').onclick = () => { if (dialogQuest) send({ t: 'quest', action: 'accept', id: dialogQuest.id }); closeDialog(); };
 $('dlg-complete').onclick = () => { if (dialogQuest) send({ t: 'quest', action: 'complete', id: dialogQuest.id }); closeDialog(); };
 $('dlg-trade').onclick = () => { send({ t: 'trade' }); closeDialog(); };
+$('dlg-buy').onclick = () => { send({ t: 'buyhouse' }); closeDialog(); };
 $('dlg-close').onclick = () => { closeDialog(); audio.play('ui'); };
 
 let shopData = null;
@@ -939,6 +948,10 @@ new MutationObserver(() => $('hud').classList.toggle('trading', !$('ptrade').cla
 document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { $(b.dataset.close).classList.add('hidden'); audio.play('ui'); }));
 
 let titleTimer = 0;
+function regionSub(r) {
+  const lv = r.lv ? `Level ${r.lv[0]}${r.lv[1] !== r.lv[0] ? '–' + r.lv[1] : ''}` : r.safe ? 'Safe zone' : '';
+  return [lv, r.sub].filter(Boolean).join('  ·  ');
+}
 function titleCard(big, small) {
   const el = $('title-card');
   el.querySelector('.big').textContent = big; el.querySelector('.small').textContent = small;
@@ -984,9 +997,12 @@ addEventListener('keydown', (e) => {
   else if (k === 't') openWin('talents', true);
   else if (k === 'p') openWin('spells', true);
   else if (k === 'k') openWin('skills', true);
+  else if (k === 'm') toggleWorldMap();
   else if (k === 'Escape') {
     hideTip();
     if (!$('dialog').classList.contains('hidden')) closeDialog();
+    else if (!$('worldmap').classList.contains('hidden')) $('worldmap').classList.add('hidden');
+    else if (stashOpen) { $('stash').classList.add('hidden'); }
     else if (ptrade) send({ t: 'ptrade', action: 'cancel' });
     else if (!$('shop').classList.contains('hidden')) $('shop').classList.add('hidden');
     else if (!$('charwin').classList.contains('hidden')) $('charwin').classList.add('hidden');
@@ -1118,7 +1134,7 @@ function simulate(dt, now, sky) {
   }
   for (const b of butterflies) { b.x += Math.sin(now / 900 + b.seed) * dt * 0.03; b.y += Math.cos(now / 700 + b.seed * 2) * dt * 0.02; }
 
-  const wantFlies = sky.night && !raining ? 30 : 0;
+  const wantFlies = sky.night && !raining && map.theme !== 'interior' ? 30 : 0;
   fireflies = fireflies.filter((f) => inView(f.x, f.y) && wantFlies);
   while (fireflies.length < wantFlies) {
     const [x, y] = randTile();
@@ -1127,7 +1143,7 @@ function simulate(dt, now, sky) {
   for (const f of fireflies) { f.x += Math.sin(now / 1300 + f.seed) * dt * 0.012; f.y += Math.cos(now / 1100 + f.seed * 3) * dt * 0.01; }
 
   // A flock of birds now and then
-  if (!sky.night && !raining && now > nextBirds) {
+  if (!sky.night && !raining && now > nextBirds && map.theme !== 'interior') {
     nextBirds = now + rnd(15000, 35000);
     const by = (camY + rnd(1, viewH - 1)) * TS, bx = camX * TS - 60, n = 3 + Math.floor(Math.random() * 3);
     for (let i = 0; i < n; i++) birds.push({ x: bx - i * 18 - rnd(0, 10), y: by + (i % 2) * 12 + rnd(-6, 6), vx: rnd(0.11, 0.13), seed: Math.random() * 10 });
@@ -1160,11 +1176,13 @@ function frame(now) {
   const dt = Math.min(50, now - lastFrame); lastFrame = now;
   const phase = forcePhase ?? ((((Date.now() + clockOffset) % dayMs) + dayMs) % dayMs) / dayMs;
   if (forceRain !== null) raining = forceRain;
-  const cave = !!map && map.id !== 'overworld';
-  const sky = skyAt(phase, raining && !cave);
+  const indoor = map?.theme === 'interior';
+  const cave = !!map && map.id !== 'overworld' && map.id !== 'hearth';
+  const sky = indoor ? { dark: 0.42, warm: 0, sun: 0, night: false, indoor: true } : skyAt(phase, raining && !cave);
   setLampsOn(cave || sky.dark > 0.15);
   updateMovement(now);
   simulate(dt, now, sky);
+  if (now - wmLast > 120 && !$('worldmap').classList.contains('hidden')) drawWorldMap(now);
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#07060a'; ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -1262,7 +1280,7 @@ function frame(now) {
   const lights = gatherLights(now, sky, cave, x0, y0, x1, y1);
   for (const L of lights) { L.x -= camPX; L.y -= camPY; }
   ctx.setTransform(zoom, 0, 0, zoom, 0, 0);
-  applyLighting(ctx, viewW * TS, viewH * TS, sky, lights, cave);
+  applyLighting(ctx, viewW * TS, viewH * TS, sky, lights, cave && !indoor);
   // Additive glow layer: embers, sparks, fireflies
   ctx.setTransform(zoom, 0, 0, zoom, -camPX * zoom, -camPY * zoom);
   ctx.globalCompositeOperation = 'lighter';
@@ -1495,6 +1513,7 @@ function gatherLights(now, sky, cave, x0, y0, x1, y1) {
       else if (e.g?.wr === 'epic') lights.push({ x: cx + 8, y: cy - 4, r: 40, i: 0.6, color: 'rgba(200,120,255,A)' });
       if (e.g?.w?.startsWith('staff')) lights.push({ x: cx + 9, y: cy - 14, r: 34, i: 0.6, color: null });
     } else if (BOSSES.has(e.kind)) lights.push({ x: cx, y: cy, r: 90, i: 0.6, color: BOSS_LIGHT[e.kind] });
+    else if (GLOW_MONSTER[e.kind]) lights.push({ x: cx, y: cy, r: 46, i: 0.7, color: GLOW_MONSTER[e.kind] });
   }
   for (const d of drops) {
     if (d.kind === 'item' && d.r !== 'common') { const n = parseInt(RARITY_COLOR[d.r].slice(1), 16); lights.push({ x: d.x * TS + 16, y: d.y * TS + 16, r: d.r === 'legendary' ? 70 : 34, i: 0.7, color: `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},A)` }); }
@@ -1518,20 +1537,32 @@ function spawnEmbers(dt, x0, y0, x1, y1, cave) {
 }
 
 // ---------- HUD refresh ----------
-let MM_COLORS = null;
+let MM_COLORS = null, worldCache = null;
+function tileCanvas(m) {
+  if (!MM_COLORS) MM_COLORS = minimapColors();
+  const c = document.createElement('canvas'); c.width = m.w; c.height = m.h;
+  const g = c.getContext('2d');
+  for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) { g.fillStyle = MM_COLORS[m.tiles[y * m.w + x]] || '#000'; g.fillRect(x, y, 1, 1); }
+  return c;
+}
 function buildMinimap() {
-  const colors = MM_COLORS = {
+  const colors = MM_COLORS = minimapColors();
+  mmBase = document.createElement('canvas'); mmBase.width = map.w; mmBase.height = map.h;
+  const m = mmBase.getContext('2d');
+  for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) { m.fillStyle = colors[map.tiles[y * map.w + x]] || '#000'; m.fillRect(x, y, 1, 1); }
+  if (map.id === 'overworld') { worldCache = { ...map, base: mmBase }; wmCentroids = null; }
+}
+function minimapColors() {
+  return {
     [T.GRASS]: '#3b7a2a', [T.FLOWERS]: '#4a8a32', [T.BUSH]: '#2f6a24', [T.DIRT]: '#9a7a52', [T.SAND]: '#cfb57c', [T.WATER]: '#2a64a0', [T.BRIDGE]: '#8a6238',
     [T.TREE]: '#1d4a1a', [T.DEAD_TREE]: '#4a3a2a', [T.ROCK]: '#6a6660', [T.CAVE_FLOOR]: '#5a5048', [T.CAVE_WALL]: '#151210', [T.TORCH]: '#ff9040',
     [T.STAIRS_DOWN]: '#c070ff', [T.STAIRS_UP]: '#c070ff', [T.WELL]: '#6a8aaa', [T.FIRE]: '#ff7020', [T.ROOF]: '#8a4c26', [T.WALL]: '#8a8278', [T.DOOR]: '#5a361a',
     [T.LANTERN]: '#ffd27a', [T.BARREL]: '#7a4e2a', [T.CRATE]: '#a07440',
     [T.SNOW]: '#dfe8f0', [T.SNOW_TREE]: '#2a5a48', [T.ICE]: '#9cc8e4', [T.SWAMP]: '#4a5630', [T.MURK]: '#2e4228', [T.REEDS]: '#5e7030',
     [T.SWAMP_TREE]: '#2a3a1e', [T.RUIN_FLOOR]: '#77736a', [T.RUIN_WALL]: '#4a463e', [T.PALM]: '#3a8a3a', [T.CHEST]: '#ffd700', [T.SIGN]: '#c4955e',
-    [T.STUMP]: '#3b6a2a', [T.RUBBLE]: '#7a766e',
+    [T.STUMP]: '#3b6a2a', [T.RUBBLE]: '#7a766e', [T.GRAVE]: '#8a847b', [T.INWALL]: '#2a1e14', [T.FLOOR]: '#8a5e36', [T.RUG]: '#a02a2a',
+    [T.BED]: '#3a6aa0', [T.TABLE]: '#a87444', [T.SHELF]: '#6a4426', [T.ANVIL]: '#5a5e66', [T.COUNTER]: '#7a4e2a', [T.STASH]: '#c070ff', [T.FENCE]: '#c09a68', [T.PLANT]: '#62b048',
   };
-  mmBase = document.createElement('canvas'); mmBase.width = map.w; mmBase.height = map.h;
-  const m = mmBase.getContext('2d');
-  for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) { m.fillStyle = colors[map.tiles[y * map.w + x]] || '#000'; m.fillRect(x, y, 1, 1); }
 }
 
 function updateHud(now, phase, sky) {
@@ -1542,12 +1573,13 @@ function updateHud(now, phase, sky) {
     if (!r && map.biomeGrid) r = map.biomeRegions?.[map.biomeGrid[me.y * map.w + me.x]];
     const name = r ? r.name : map.name;
     if (name !== region) {
-      if (region !== null && r) titleCard(r.name, r.sub || '');
-      region = name;
+      if (region !== null && r) titleCard(r.name, regionSub(r));
+      region = name; regionInfo = r;
     }
     climate = r?.climate || null;
   }
-  $('mm-name').textContent = region || map.name;
+  const lvTag = regionInfo?.lv ? ` · Lv ${regionInfo.lv[0]}${regionInfo.lv[1] !== regionInfo.lv[0] ? '–' + regionInfo.lv[1] : ''}` : regionInfo?.safe ? ' · Safe' : '';
+  $('mm-name').textContent = (region || map.name) + lvTag;
   $('online').textContent = `${online} online`;
   const mm = $('minimap'), m = mm.getContext('2d'), S = 4;
   m.imageSmoothingEnabled = false;
@@ -1740,6 +1772,106 @@ function showTradeInvite(m) {
   clearTimeout(showTradeInvite.timer);
   showTradeInvite.timer = setTimeout(() => $('pt-invite').classList.add('hidden'), 30000);
 }
+// ---------- Storage chest ----------
+function openStash(items) {
+  stashOpen = true;
+  const grid = $('stash-grid'); grid.innerHTML = '';
+  items.forEach((it, i) => {
+    const el = itemSlot(it, 'islot');
+    if (it) {
+      el.onmouseenter = (e) => showTip(e, itemTip(it, { compare: !!it.b }) + '<div class="tt">Click to take</div>');
+      el.onmouseleave = hideTip;
+      el.onclick = () => { hideTip(); send({ t: 'stash', action: 'take', slot: i }); audio.play('item'); };
+    }
+    grid.appendChild(el);
+  });
+  if ($('stash').classList.contains('hidden')) { $('stash').classList.remove('hidden'); openWin('inventory'); audio.play('ui'); }
+}
+new MutationObserver(() => {
+  const open = !$('stash').classList.contains('hidden');
+  if (!open) stashOpen = false;
+  $('hud').classList.toggle('stashing', open);
+}).observe($('stash'), { attributes: true });
+
+// ---------- World map (M) ----------
+let wmCentroids = null, wmLast = 0;
+function toggleWorldMap() {
+  const w = $('worldmap');
+  w.classList.toggle('hidden');
+  audio.play('ui');
+  if (!w.classList.contains('hidden')) drawWorldMap(performance.now());
+}
+$('wm-x').onclick = () => $('worldmap').classList.add('hidden');
+$('worldmap').onmousedown = (e) => { if (e.target.id === 'worldmap') $('worldmap').classList.add('hidden'); };
+function regionCentroids(map) {
+  if (wmCentroids) return wmCentroids.list;
+  const acc = {};
+  if (map.biomeGrid) for (let y = 0; y < map.h; y += 2) for (let x = 0; x < map.w; x += 2) {
+    const k = map.biomeGrid[y * map.w + x]; const a = acc[k] || (acc[k] = { x: 0, y: 0, n: 0 }); a.x += x; a.y += y; a.n++;
+  }
+  const SPOT = { m: [90, 80], w: [30, 7], s: [124, 36], x: [38, 121], c: [146, 68], r: [24, 82] };
+  const list = Object.entries(acc).map(([k, a]) => ({ ...map.biomeRegions[k], x: SPOT[k]?.[0] ?? a.x / a.n, y: SPOT[k]?.[1] ?? a.y / a.n }));
+  wmCentroids = { list };
+  return list;
+}
+const curMap = () => map;
+function drawWorldMap(now) {
+  const here = curMap();
+  if (!here) return;
+  wmLast = now;
+  if (!worldCache) { if (!drawWorldMap.asked) { drawWorldMap.asked = true; send({ t: 'worldmap' }); } return; }
+  const map = here.id === 'overworld' || here.worldPos ? worldCache : here;
+  const base = map === worldCache ? worldCache.base : mmBase;
+  const cv = $('wm-canvas');
+  const S = Math.max(2, Math.min(Math.floor((innerWidth * 0.86) / map.w), Math.floor((innerHeight * 0.74) / map.h), 6));
+  const W = map.w * S, H = map.h * S, d = dpr;
+  if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; cv.style.width = W + 'px'; cv.style.height = H + 'px'; }
+  const c = cv.getContext('2d');
+  c.setTransform(d, 0, 0, d, 0, 0); c.imageSmoothingEnabled = false;
+  c.drawImage(base, 0, 0, W, H);
+  c.fillStyle = 'rgba(20,14,6,0.18)'; c.fillRect(0, 0, W, H);
+  $('wm-title').textContent = map.id === 'overworld' ? (here.id === 'overworld' ? 'Map of the Wildmark' : `Map of the Wildmark  ·  you are in ${here.name}`) : map.name;
+  c.textAlign = 'center'; c.lineJoin = 'round';
+  const text = (t, x, y, size, color, bold) => {
+    c.font = `${bold ? 'bold ' : ''}${size}px Pixelify, sans-serif`;
+    const hw = c.measureText(t).width / 2 + 3; x = Math.max(hw, Math.min(W - hw, x)); y = Math.max(size, Math.min(H - 3, y));
+    c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.9)'; c.strokeText(t, x, y); c.fillStyle = color; c.fillText(t, x, y);
+  };
+  if (map.id === 'overworld') {
+    for (const r of regionCentroids(map)) {
+      text(r.name, r.x * S, r.y * S, 18, 'rgba(255,240,200,0.95)', true);
+      if (r.lv) text(`Level ${r.lv[0]}–${r.lv[1]}`, r.x * S, r.y * S + 16, 13, lvColor(Math.round((r.lv[0] + r.lv[1]) / 2)));
+    }
+    for (const g of map.regions || []) if (g.safe) { c.strokeStyle = 'rgba(255,210,74,0.55)'; c.setLineDash([4, 3]); c.lineWidth = 1.5; c.strokeRect(g.x0 * S, g.y0 * S, (g.x1 - g.x0 + 1) * S, (g.y1 - g.y0 + 1) * S); c.setLineDash([]); }
+  }
+  for (const L of map.landmarks || []) {
+    const x = L.x * S + S / 2, y = L.y * S + S / 2;
+    const col = { town: '#ffd24a', boss: '#ff3a5a', dungeon: '#c070ff', house: '#7dff9b' }[L.kind];
+    c.fillStyle = '#000'; c.strokeStyle = '#000';
+    if (L.kind === 'boss') {
+      c.beginPath(); c.arc(x, y, 7, 0, Math.PI * 2); c.fill(); c.fillStyle = col; c.beginPath(); c.arc(x, y, 5.5, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#fff'; c.fillRect(x - 3, y - 3, 2, 2); c.fillRect(x + 1, y - 3, 2, 2); c.fillRect(x - 2, y + 1, 4, 1);
+    } else if (L.kind === 'dungeon') {
+      c.fillRect(x - 7, y - 7, 14, 14); c.fillStyle = col; c.fillRect(x - 6, y - 6, 12, 12); c.fillStyle = '#2a1040'; c.fillRect(x - 3, y - 2, 6, 7);
+    } else {
+      c.beginPath(); c.moveTo(x, y - 9); c.lineTo(x + 8, y - 1); c.lineTo(x + 6, y - 1); c.lineTo(x + 6, y + 6); c.lineTo(x - 6, y + 6); c.lineTo(x - 6, y - 1); c.lineTo(x - 8, y - 1); c.closePath(); c.fill();
+      c.fillStyle = col; c.beginPath(); c.moveTo(x, y - 7); c.lineTo(x + 6, y - 1); c.lineTo(x + 5, y - 1); c.lineTo(x + 5, y + 5); c.lineTo(x - 5, y + 5); c.lineTo(x - 5, y - 1); c.lineTo(x - 6, y - 1); c.closePath(); c.fill();
+      c.fillStyle = '#3a2414'; c.fillRect(x - 1, y + 1, 3, 4);
+    }
+    const label = L.lv ? `${L.name} · Lv ${L.lv}` : L.name;
+    text(label, x, y - 12, 13, L.kind === 'boss' ? '#ff9cb0' : L.kind === 'dungeon' ? '#e0b8ff' : '#fff2c0');
+  }
+  const onWorld = map.id === here.id;
+  if (onWorld) for (const e of ents.values()) if (e.type === 'player' && e.id !== myId) { c.fillStyle = '#000'; c.beginPath(); c.arc(e.rx * S + S / 2, e.ry * S + S / 2, 4, 0, Math.PI * 2); c.fill(); c.fillStyle = '#7fd0ff'; c.beginPath(); c.arc(e.rx * S + S / 2, e.ry * S + S / 2, 3, 0, Math.PI * 2); c.fill(); }
+  const pos = onWorld ? (me ? { x: me.rx, y: me.ry } : null) : here.worldPos;
+  if (pos) {
+    const x = pos.x * S + S / 2, y = pos.y * S + S / 2, pulse = 6 + 3 * Math.sin(now / 200);
+    c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, pulse + 4, 0, Math.PI * 2); c.stroke();
+    c.fillStyle = '#000'; c.beginPath(); c.arc(x, y, 5.5, 0, Math.PI * 2); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y, 4, 0, Math.PI * 2); c.fill();
+    text('You', x, y + 20, 13, '#ffffff', true);
+  }
+}
+
 $('pti-yes').onclick = () => { send({ t: 'ptrade', action: 'accept' }); $('pt-invite').classList.add('hidden'); audio.play('ui'); };
 $('pti-no').onclick = () => { send({ t: 'ptrade', action: 'decline' }); $('pt-invite').classList.add('hidden'); audio.play('ui'); };
 function onPTrade(m) {

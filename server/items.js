@@ -140,6 +140,9 @@ export const LEGENDARIES = {
   wolfpelt:   { name: 'Pelt of the Wolfmother', type: 'leather', tier: 4, a: { dex: 12, dodge: 6, crit: 4 }, lore: 'Still warm.' },
   frostfang:  { name: 'Frostfang', type: 'sword', tier: 5, a: { str: 18, crit: 6, freezeChance: 10 }, lore: 'Has a chance to freeze the enemy solid.' },
   frostbrand: { name: 'Frostbrand', type: 'axe', tier: 5, a: { str: 16, vit: 8, freezeChance: 8 }, lore: 'Forged from the heart of a glacier.' },
+  gloopheart: { name: 'Heart of Gloop', type: 'ring', tier: 1, a: { vit: 8, hp: 40, healOnKill: 4 }, lore: 'Still wobbles. Still warm.' },
+  lichstaff:  { name: "Morvath's Last Word", type: 'staff', tier: 3, a: { int: 14, dotPct: 25, spellPct: 15, mp: 40 }, lore: 'It whispers the names of the dead.' },
+  pincerclaw: { name: 'Claw of Old Pincer', type: 'shield', tier: 3, a: { vit: 10, armor: 16, thorns: 25 }, lore: 'Snaps shut on anything that touches it.' },
   aegis:      { name: 'Aegis of Dawn', type: 'shield', tier: 5, a: { vit: 14, armor: 20, thorns: 20 }, lore: 'Reflects 20% of melee damage back at the attacker.' },
 };
 

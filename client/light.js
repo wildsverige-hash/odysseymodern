@@ -32,7 +32,7 @@ export function applyLighting(ctx, w, h, sky, lights, cave) {
   }
   lctx.globalCompositeOperation = 'source-over';
   lctx.clearRect(0, 0, lightCanvas.width, lightCanvas.height);
-  lctx.fillStyle = cave ? `rgba(4,3,8,${dark})` : `rgba(8,12,38,${dark})`;
+  lctx.fillStyle = cave ? `rgba(4,3,8,${dark})` : sky.indoor ? `rgba(22,12,6,${dark})` : `rgba(8,12,38,${dark})`;
   lctx.fillRect(0, 0, lightCanvas.width, lightCanvas.height);
   lctx.globalCompositeOperation = 'destination-out';
   for (const L of lights) {

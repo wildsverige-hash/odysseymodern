@@ -301,3 +301,17 @@ body.desktop input { user-select: text; }
 .islot.offered { outline: 2px solid #ffd24a; outline-offset: -2px; opacity: .55; }
 #hud.trading #charwin { left: 24px; transform: translateY(-52%); }
 #hud.trading #ptrade { left: auto; right: 24px; transform: translateY(-50%); }
+
+/* ---------- phase 3: storage, world map ---------- */
+#stash { left: auto; right: 24px; top: 50%; transform: translateY(-50%); width: 410px; z-index: 5; }
+#stash-grid { display: grid; grid-template-columns: repeat(8, 44px); gap: 4px; margin-bottom: 6px; }
+#stash-grid .islot { width: 44px; height: 44px; } #stash-grid .islot canvas { width: 32px; height: 32px; }
+#hud.stashing #charwin { left: 24px; transform: translateY(-52%); }
+#worldmap { position: absolute; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 20; pointer-events: auto; }
+#worldmap.hidden { display: none; }
+#worldmap .wm-frame { position: relative; padding: 10px 14px; }
+#wm-canvas { display: block; image-rendering: pixelated; border: 2px solid #3c2f20; border-radius: 4px; background: #000; }
+.wm-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 8px; font-size: 14px; color: var(--dim); align-items: center; }
+.wm-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border: 1px solid #000; vertical-align: middle; }
+.lg-town { background: #ffd24a; } .lg-boss { background: #ff3a5a; border-radius: 50%; } .lg-dungeon { background: #c070ff; }
+.lg-house { background: #7dff9b; } .lg-me { background: #fff; border-radius: 50%; } .lg-player { background: #7fd0ff; border-radius: 50%; }

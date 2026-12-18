@@ -46,13 +46,14 @@ Players choose **Join online server** and enter the address. Put the server behi
 | 1–6 | Cast your class spells |
 | Tab / click a monster | Select a target (ranged spells use it) |
 | Q / R | Drink a healing / mana potion |
-| E | Talk to an NPC, accept or hand in a quest, open a chest, read a sign, gather (tree, rock, water, campfire) |
+| E | Talk to an NPC, open your storage chest at home, accept or hand in a quest, open a chest, read a sign, gather (tree, rock, water, campfire) |
 | Right-click a player | Ask to trade |
 | B / I | Inventory and equipment |
 | C | Character sheet: stats, kills, deaths, repair |
 | T | Talents |
 | P | Spellbook |
 | K | Skills (woodcutting, mining, fishing, cooking) |
+| M | World map: towns, bosses, dungeons, region levels and where you are |
 | Esc | Close window / menu (volume, fullscreen, quit) |
 | Enter | Chat |
 
@@ -100,20 +101,28 @@ Many monsters, and every boss, cast spells. Before a spell lands, its area glows
 
 ## Content
 
-The overworld is 160×128 tiles, split into regions that each have their own look, monsters and weather:
+The overworld is 160×128 tiles, split into regions that each have their own look, monsters, weather and level range. The level range shows on the title card when you enter a region and next to the region name under the minimap.
 
-- **Meadowby**: the starting town, with a merchant, a smith, a guard and villagers. Monsters can't enter.
-- **The Meadows**: open fields with slimes and wolves.
-- **Whispering Woods**: dense forest with wolves and bandits. Bone Hollow, a cave with bats, skeletons and the boss **The Bone King**, lies to the north.
-- **The Old Ruins**: a crumbling village full of skeletons.
-- **Frostpeak**: snowfields with falling snow, frozen lakes, frost wolves, yetis and the boss **Frostjaw**. Frostpeak Camp has a ranger and a fur trader.
-- **The Mirelands**: a foggy swamp with toads, Witch Hilda's hut and **The Sunken Crypt**, a dungeon with ghouls and the boss **The Drowned Lord**.
-- **Saltmere and the Eastern Shore**: a harbour town with a pier, palms, crabs and a trader who sells elixirs and cutlasses.
-- **Quests**: 12 quests from 7 NPCs, including quest chains. A **!** above an NPC means a new quest, and **?** means a quest is ready to hand in. Active quests show under the minimap.
-- **Treasure chests**: 22 chests in 4 tiers spread across the world, each refilling 10 minutes after you open it. **Signposts** point the way.
-- Region title cards appear as you travel. Each town is a safe zone, and you wake up in the nearest one when you fall.
+| Region | Levels | Safe town | Boss |
+|---|---|---|---|
+| The Meadows | 1–8 | Meadowby | **King Gloop** (Lv 8), Gloop's Hollow |
+| Whispering Woods | 4–15 | Thornwood Lodge | **The Bone King** (Lv 15), Bone Hollow cave |
+| The Eastern Shore | 7–14 | Saltmere | **Old Pincer** (Lv 14), Pincer's Sandbar |
+| The Old Ruins | 9–18 | Ashford Outpost | **Morvath the Lich** (Lv 18), the Old Chapel |
+| The Mirelands | 12–25 | Mirewatch | **The Drowned Lord** (Lv 25), the Sunken Crypt |
+| Frostpeak | 20–32 | Frostpeak Camp | **Frostjaw** (Lv 32) |
+
+- **Towns**: every region has a safe town where monsters can't enter, with shops, quest givers and a respawn point. You wake up in the nearest one when you fall.
+- **Buildings you can enter**: walk through a door to go inside. There are 20 interiors: inns with innkeepers, general stores and trading posts where the keeper sells goods, a smithy, a chapel, a lodge, barracks and homes. Inside, the light is warm and there is no weather.
+- **Monsters**: 22 kinds, including boars, thicket spiders, wraiths, Wrecker Pirates at Wreckers' Cove, bog wisps, wolves, skeletons, yetis and ghouls. Every boss has its own spells, summons helpers and drops legendaries.
+- **Quests**: 19 quests from 12 NPCs, including quest chains and one for every boss. A **!** above an NPC means a new quest, and **?** means a quest is ready to hand in. Active quests show under the minimap.
+- **Treasure chests**: 34 chests in 4 tiers, each refilling 10 minutes after you open it. **Mining outcrops** and **signposts** are spread across the world.
 - Levels (max 50), experience, gold, death and respawn (you lose 10% gold and some durability).
 - Accounts with salted scrypt password hashes, saved in `data/accounts.json`.
+
+## Housing
+
+North-east of Meadowby, a gatehouse leads to **Hearthside**, the housing district. Talk to **Steward Edda** and buy a home for 500 gold. After that, every house door in Hearthside leads to your own private home. Each home has a bed, a fireplace and a **storage chest with 40 slots**: press E next to it, click a bag item to put it in, and click a stored item to take it out. Materials stack up to 99. Walk out the door to return.
 
 ## Architecture
 
